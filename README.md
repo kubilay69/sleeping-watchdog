@@ -4,9 +4,9 @@
 
 # Sleeping Watchdog
 
-**A tiny dog that naps in your Windows tray and barks when something looks wrong.**
+**A tiny dog (or cat) that naps in your Windows tray and barks (or meows) when something looks wrong.**
 
-Name it after your own dog. Let it guard your PC.
+Name it after your own pet. Let it guard your PC.
 
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2F6FDE)
 ![Python](https://img.shields.io/badge/Python-3.14-E2A45C)
@@ -20,11 +20,15 @@ Windows already records a lot of the warning signs: failed logins, new services,
 
 Sleeping Watchdog reads those signs for you. Most of the time it sleeps. When something suspicious happens, it **barks**, and then tells you in plain language **what happened, which program did it, and whether you should worry.**
 
-## Meet your dog
+## Pick your guard
 
-The first time it wakes up, it asks for a name. Yours, your childhood dog's, anything you like.
+Dog or cat? Choose one of 19 looks, give it a name, and it starts its shift.
 
-<div align="center"><img src="docs/welcome.png" width="430" alt="First-run window where you name your dog"></div>
+<div align="center"><img src="docs/pets.png" width="720" alt="11 dogs and 8 cats to choose from"></div>
+
+<div align="center"><img src="docs/welcome.png" width="430" alt="First-run window: language, pet, breed and name"></div>
+
+The dog's bark is a real dog. The cat's meow is [Socks](https://commons.wikimedia.org/wiki/File:Socks_Clinton_meow.wav), the Clintons' White House cat.
 
 ## No cryptic alerts
 
@@ -34,14 +38,20 @@ Every alert ends with a human sentence, not an event ID. It shows the program be
 
 Know what it is? Click **"I know this one"** and the dog stops barking about it.
 
+## How safe is this PC?
+
+The security report card checks the basics, gives you a score out of 100, and takes you to the right setting for most gaps. It only looks; you decide what to change.
+
+<div align="center"><img src="docs/card.png" width="520" alt="Security report card with a score of 86 out of 100"></div>
+
 ## What makes it bark
 
 | | |
 |---|---|
 | 🔑 **Logins** | Repeated wrong passwords, remote login attempts, Remote Desktop sessions, new accounts, new admins |
 | 🧨 **Ransomware signs** | Decoy files that nobody should touch, plus documents being scrambled or renamed in bulk |
-| 🛡️ **Protection switched off** | Defender or firewall disabled, event logs wiped, Defender detections |
-| 🪝 **Things that dig in** | New services, scheduled tasks and startup programs |
+| 🛡️ **Protection switched off** | Defender or firewall disabled, new Defender exclusions, event logs wiped, Defender detections |
+| 🪝 **Things that dig in** | New services, scheduled tasks and startup programs, plus a quiet note when a program is installed |
 | 🌐 **Network** | Programs opening ports, inbound connections to sensitive ports, new devices on your home Wi-Fi *(opt-in)* |
 | 🔌 **USB** | New drives, network adapters, and "keyboards" you never plugged in |
 | 💾 **Disk** | Unusually heavy writes, a disk filling up fast, early signs of drive failure |
@@ -79,13 +89,13 @@ To remove it, turn off the ransomware trap, then run `uninstall.ps1`.
 
 ## Settings without config files
 
-Sounds, night hours, limits, watchers, language and the dog's name are all in one window. Changes apply right away.
+Sounds, night hours, limits, watchers, language, breed and name are all in one window. Changes apply right away.
 
 <div align="center"><img src="docs/settings.png" width="560" alt="Settings window"></div>
 
 ## Good to know
 
-- **It speaks English and Turkish.** It picks the language from Windows, and you can change it in Settings. To add yours, translate [`lang_en.py`](lang_en.py), a single file of plain text.
+- **It speaks English and Turkish.** You choose on first run and can switch any time in Settings. To add yours, translate [`lang_en.py`](lang_en.py), a single file of plain text.
 - **It is not an antivirus.** It is an extra pair of ears that works alongside Defender. It can miss things, and it can bark at harmless ones.
 - It polls every few seconds, so a very short-lived program may be gone before the dog can see who started it.
 
@@ -99,8 +109,10 @@ Plain Python, no driver and no background service. The code is small enough to r
 | `guards.py` | Scheduled tasks, ransomware trap, USB, home network |
 | `disk.py` | Bulk file changes, heavy writes, disk space and health |
 | `analysis.py` | Signature checks and the plain-language comments |
-| `i18n.py` · `lang_en.py` | Languages |
-| `pause.py` · `audio.py` · `phone.py` · `settings.py` · `art.py` | Freeze and resume, barking, Telegram, settings, the dog itself |
+| `programs.py` | New programs and Defender exclusions |
+| `card.py` | Security report card |
+| `i18n.py` · `lang_en.py` · `lang_cat.py` | Languages, and what cats say instead |
+| `pause.py` · `audio.py` · `phone.py` · `settings.py` · `art.py` | Freeze and resume, sound, Telegram, settings, the pets themselves |
 
 Run the tests with:
 
@@ -110,10 +122,10 @@ Run the tests with:
 
 ## Contributing
 
-Ideas, bug reports and translations are welcome. So are photos of the dog you named yours after: open an issue and introduce them. 🐾
+Ideas, bug reports and translations are welcome. So are photos of the pet you named yours after: open an issue and introduce them. 🐾
 
-**If this dog earned a treat, give it a ⭐. It helps other people find it.**
+**If this pet earned a treat, give it a ⭐. It helps other people find it.**
 
 ## License
 
-Code and artwork: [MIT](LICENSE). The bark is a real dog, recorded by [Amada44](https://commons.wikimedia.org/wiki/File:Barking_of_a_dog.ogg) and licensed under CC BY-SA 3.0. See [CREDITS](assets/CREDITS.txt).
+Code and artwork: [MIT](LICENSE). The bark is a real dog, recorded by [Amada44](https://commons.wikimedia.org/wiki/File:Barking_of_a_dog.ogg) and licensed under CC BY-SA 3.0. The meow is in the public domain. See [CREDITS](assets/CREDITS.txt).
