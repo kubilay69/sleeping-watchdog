@@ -13,6 +13,7 @@ N = 512  # büyük çizilip küçültülür
 BREEDS: dict[str, dict] = {
     "dog_classic": dict(name="Köpek — Sevimli karışık", fur="#E2A45C", dark="#9A5B2C", light="#FFF1DC", ear="flop", mark="blaze"),
     "dog_golden": dict(name="Köpek — Golden Retriever", fur="#EDBE73", dark="#D49A4A", light="#FBE7C2", ear="flop"),
+    "dog_labrador_white": dict(name="Köpek — Beyaz Labrador", fur="#FAF3E6", dark="#E9D8BC", light="#FFFFFF", ear="flop"),
     "dog_labrador": dict(name="Köpek — Siyah Labrador", fur="#43403F", dark="#2A2827", light="#5C5856", ear="flop", nose="#111111"),
     "dog_kangal": dict(name="Köpek — Kangal", fur="#E3C79C", dark="#4A3B33", light="#4A3B33", ear="flop", nose="#15100D", mark="mask"),
     "dog_husky": dict(name="Köpek — Husky", fur="#7C8794", dark="#59636F", light="#FFFFFF", ear="point", mark="spectacles",
@@ -62,7 +63,7 @@ def sleeping(zs: int = 3, breath: int = 0, breed: str = DEFAULT_BREED) -> Image.
     """Kıvrılmış uyuyan hayvan; zs = kaç tane z, breath = nefes alırken sırtın yükselmesi."""
     b, cat = BREEDS[breed], kind(breed) == "cat"
     fur, dark, light, mark = b["fur"], b["dark"], b["light"], b.get("mark")
-    line = dict(outline=OUTLINE, width=7) if fur in ("#FFFFFF", "#F6EDE3") else {}
+    line = dict(outline=OUTLINE, width=7) if fur in ("#FFFFFF", "#F6EDE3", "#FAF3E6") else {}
     nose = b.get("nose", INK)
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)

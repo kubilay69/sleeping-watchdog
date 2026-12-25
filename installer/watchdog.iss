@@ -1,4 +1,4 @@
-﻿#define AppVer "1.6.0"
+﻿#define AppVer "1.6.1"
 
 [Setup]
 AppId={{B6C1F2A4-7C1E-4E0B-9B5D-3F2A9C7D1E01}

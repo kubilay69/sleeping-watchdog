@@ -446,6 +446,7 @@ EN = {
 
     # --- pets ---
     "Köpek — Sevimli karışık": "Dog — Lovable mix", "Köpek — Golden Retriever": "Dog — Golden Retriever",
+    "Köpek — Beyaz Labrador": "Dog — White Labrador",
     "Köpek — Siyah Labrador": "Dog — Black Labrador", "Köpek — Kangal": "Dog — Kangal", "Köpek — Husky": "Dog — Husky",
     "Köpek — Alman Çoban": "Dog — German Shepherd", "Köpek — Corgi": "Dog — Corgi", "Köpek — Beagle": "Dog — Beagle",
     "Köpek — Dalmaçyalı": "Dog — Dalmatian", "Köpek — Kaniş": "Dog — Poodle", "Köpek — Dachshund (sosis)": "Dog — Dachshund",

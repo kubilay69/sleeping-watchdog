@@ -22,9 +22,9 @@ Sleeping Watchdog reads those signs for you. Most of the time it sleeps. When so
 
 ## Pick your guard
 
-Dog or cat? Choose one of 19 looks, give it a name, and it starts its shift.
+Dog or cat? Choose one of 20 looks, give it a name, and it starts its shift.
 
-<div align="center"><img src="docs/pets.png" width="720" alt="11 dogs and 8 cats to choose from"></div>
+<div align="center"><img src="docs/pets.png" width="720" alt="12 dogs and 8 cats to choose from"></div>
 
 <div align="center"><img src="docs/welcome.png" width="430" alt="First-run window: language, pet, breed and name"></div>
 
