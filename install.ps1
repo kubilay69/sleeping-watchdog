@@ -1,4 +1,4 @@
-﻿# Watchdog'u kurar: oturum açılışında yönetici yetkisiyle otomatik başlar.
+﻿# Installs Sleeping Watchdog: starts at sign-in with administrator rights.
 param([string]$ForUser = "$env:USERDOMAIN\$env:USERNAME")
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -21,7 +21,11 @@ $principal = New-ScheduledTaskPrincipal -UserId $ForUser -LogonType Interactive 
 $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
              -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName "Watchdog" -Description "Bekçi köpeği - güvenlik uyarıları" `
+Register-ScheduledTask -TaskName "Watchdog" -Description "Sleeping Watchdog - security alerts" `
     -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName "Watchdog"
-Write-Host "Watchdog kuruldu ve başlatıldı. Köpek görev çubuğunun sağında uyuyor."
+if ((Get-UICulture).TwoLetterISOLanguageName -eq "tr") {
+    Write-Host "Sleeping Watchdog kuruldu ve başlatıldı. Köpek görev çubuğunun sağında uyuyor."
+} else {
+    Write-Host "Sleeping Watchdog is installed and running. The dog is napping next to the clock."
+}

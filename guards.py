@@ -19,8 +19,10 @@ from pathlib import Path
 import psutil
 
 import analysis
+import i18n
 import pause
 from common import HIGH, LOW, MEDIUM, Alert, reg_get
+from i18n import t
 
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
 
@@ -56,17 +58,17 @@ def task_actions(xml: str) -> list[str]:
 def task_meta(xml: str) -> dict[str, str]:
     root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", xml))
     out, trig = {}, []
-    names = {"LogonTrigger": "oturum açılınca", "BootTrigger": "bilgisayar açılınca", "TimeTrigger": "belirli saatte",
-             "CalendarTrigger": "düzenli aralıklarla", "RegistrationTrigger": "kaydedilir kaydedilmez",
-             "IdleTrigger": "bilgisayar boştayken", "EventTrigger": "bir olay olunca",
-             "SessionStateChangeTrigger": "kilit açılınca/kapanınca"}
+    names = {"LogonTrigger": t("oturum açılınca"), "BootTrigger": t("bilgisayar açılınca"), "TimeTrigger": t("belirli saatte"),
+             "CalendarTrigger": t("düzenli aralıklarla"), "RegistrationTrigger": t("kaydedilir kaydedilmez"),
+             "IdleTrigger": t("bilgisayar boştayken"), "EventTrigger": t("bir olay olunca"),
+             "SessionStateChangeTrigger": t("kilit açılınca/kapanınca")}
     for el in root.iter():
         tag = el.tag.split("}")[-1]
         if tag in names:
             trig.append(names[tag])
         elif tag in ("Author", "RunLevel", "UserId") and el.text:
             out.setdefault(tag, el.text.strip())
-    out["Triggers"] = ", ".join(dict.fromkeys(trig)) or "elle veya başka bir program tarafından"
+    out["Triggers"] = ", ".join(dict.fromkeys(trig)) or t("elle veya başka bir program tarafından")
     return out
 
 
@@ -94,9 +96,9 @@ class TaskWatcher:
             folder = folders.pop()
             try:
                 folders += list(folder.GetFolders(0))
-                for t in folder.GetTasks(1):  # 1 = gizli görevler de
+                for task in folder.GetTasks(1):  # 1 = gizli görevler de
                     try:
-                        tasks[t.Path] = t.Xml
+                        tasks[task.Path] = task.Xml
                     except Exception:
                         continue  # bu görevi okuma iznimiz yok
             except Exception:
@@ -134,14 +136,14 @@ class TaskWatcher:
     def describe(self, path: str, actions: list[str], meta: dict, is_new: bool) -> Alert:
         cmds = [a for a in actions if not a.startswith("COM:")]
         infos = [analysis.inspect(analysis.exe_from_command(c)) for c in cmds]
-        facts = [f"Görev: {path}"] + [f"Komut: {a[:400]}" for a in actions[:5]]
+        facts = [t("Görev: {0}", path)] + [t("Komut: {0}", a[:400]) for a in actions[:5]]
         for i in infos[:3]:
             facts += analysis.file_facts(i)
-        facts.append(f"Ne zaman çalışır: {meta['Triggers']}")
+        facts.append(t("Ne zaman çalışır: {0}", meta['Triggers']))
         if meta.get("RunLevel") == "HighestAvailable":
-            facts.append("Yetki: yönetici")
+            facts.append(t("Yetki: yönetici"))
         if meta.get("Author"):
-            facts.append(f"Yazar (görevin kendi beyanı): {meta['Author'][:120]}")
+            facts.append(t("Yazar (görevin kendi beyanı): {0}", meta['Author'][:120]))
         # Windows'un kendi güncellemeleri çok görev ekler; sadece günlüğe yaz.
         sysroot = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\system32\\"
         windows_own = path.lower().startswith("\\microsoft\\windows\\") and bool(cmds) and all(
@@ -151,28 +153,43 @@ class TaskWatcher:
             worst = next((i for i in infos if i.name.lower() in analysis.SCRIPT_HOSTS or not i.signed), infos[0])
             comment = analysis.file_comment(worst)
         else:
-            comment = "Görev bir program yerine bir Windows bileşeni (COM) çalıştırıyor; ne yaptığını buradan göremiyorum."
+            comment = t("Görev bir program yerine bir Windows bileşeni (COM) çalıştırıyor; ne yaptığını buradan "
+                        "göremiyorum.")
         ident = "+".join(i.identity or "?" for i in infos)
         return Alert(LOW if windows_own else MEDIUM,
-                     "Yeni zamanlanmış görev" if is_new else "Zamanlanmış görev değiştirildi",
+                     t("Yeni zamanlanmış görev") if is_new else t("Zamanlanmış görev değiştirildi"),
                      path.rsplit("\\", 1)[-1], facts=facts, comment=comment,
                      trust_key=f"task:{normalize(path)}|{normalize(' ; '.join(actions))}|{ident}"
                      if infos and "?" not in ident else None,
-                     trust_label=f"Görev: {path}")
+                     trust_label=t("Görev: {0}", path))
 
 
 # --------------------------------------------------------------------------
 # Fidye yazılımı tuzağı
 # --------------------------------------------------------------------------
 
-TRAP_DIR = "_Köpük tuzağı - SİLMEYİN"
-TRAP_NOTE = ("Bu klasördeki dosyalar Köpük (Watchdog) için tuzaktır.\r\n\r\n"
-             "Fidye yazılımları belgeleri şifreler. Bu dosyalardan biri değişir veya silinirse Köpük havlar.\r\n"
-             "İçlerinde önemli bir şey yok. Lütfen değiştirmeyin ve silmeyin.\r\n"
-             "Kapatmak için: simgeye sağ tık > Ayarlar > Nöbetçiler > Fidye yazılımı tuzağı.\r\n")
-TRAP_FILES = {"OKU BENİ.txt": TRAP_NOTE, "A_butce.csv": "Ay;Tutar\r\nOcak;1200\r\nŞubat;1350\r\nMart;1100\r\n" * 20,
-              "M_fotograf_listesi.txt": "deniz.jpg\r\ndogum_gunu.jpg\r\ntatil.jpg\r\n" * 40,
-              "Z_notlar.txt": "Alınacaklar: süt, ekmek, köpek maması\r\n" * 40}
+# Dile göre (klasör adı, dosyalar)
+TRAPS = {
+    "tr": ("_Bekçi köpeği tuzağı - SİLMEYİN", {
+        "OKU BENİ.txt": "Bu klasördeki dosyalar bekçi köpeğinin (Sleeping Watchdog) tuzağıdır.\r\n\r\n"
+                        "Fidye yazılımları belgeleri şifreler. Bu dosyalardan biri değişir veya silinirse köpek havlar.\r\n"
+                        "İçlerinde önemli bir şey yok. Lütfen değiştirmeyin ve silmeyin.\r\n"
+                        "Kapatmak için: simgeye sağ tık > Ayarlar > Nöbetçiler > Fidye yazılımı tuzağı.\r\n",
+        "A_butce.csv": "Ay;Tutar\r\nOcak;1200\r\nŞubat;1350\r\nMart;1100\r\n" * 20,
+        "M_fotograf_listesi.txt": "deniz.jpg\r\ndogum_gunu.jpg\r\ntatil.jpg\r\n" * 40,
+        "Z_notlar.txt": "Alınacaklar: süt, ekmek, köpek maması\r\n" * 40}),
+    "en": ("_Watchdog trap - DO NOT DELETE", {
+        "READ ME.txt": "The files in this folder are decoys set by Sleeping Watchdog.\r\n\r\n"
+                       "Ransomware encrypts documents. If one of these files changes or disappears, the dog barks.\r\n"
+                       "There is nothing important in them. Please don't change or delete them.\r\n"
+                       "To turn this off: right-click the icon > Settings > Watchers > Ransomware trap.\r\n",
+        "A_budget.csv": "Month;Amount\r\nJanuary;1200\r\nFebruary;1350\r\nMarch;1100\r\n" * 20,
+        "M_photo_list.txt": "beach.jpg\r\nbirthday.jpg\r\nholiday.jpg\r\n" * 40,
+        "Z_notes.txt": "Shopping: milk, bread, dog food\r\n" * 40}),
+}
+TRAP_DIRS = tuple(d for d, _ in TRAPS.values())
+TRAP_DIR = TRAP_DIRS[0]
+TRAP_TEXTS = {name: text for _, files in TRAPS.values() for name, text in files.items()}
 
 
 def documents_dir() -> Path | None:
@@ -196,8 +213,8 @@ def top_writers(seconds: float = 1.0) -> tuple[str, list[tuple]]:
     b = snap()
     d = sorted(((n - a.get(k, 0), k) for k, n in b.items() if k[0] != os.getpid()), reverse=True)[:3]
     d = [(delta, k) for delta, k in d if delta > 100_000]
-    text = ", ".join(f"{k[2]} (PID {k[0]}, {delta / 1e6:.1f} MB/sn)" for delta, k in d)
-    return text or "belirgin bir program yok", [k for _, k in d if pause.can_pause(k[0])]
+    text = ", ".join(t("{0} (PID {1}, {2:.1f} MB/sn)", k[2], k[0], delta / 1e6) for delta, k in d)
+    return text or t("belirgin bir program yok"), [k for _, k in d if pause.can_pause(k[0])]
 
 
 class RansomTrap:
@@ -217,10 +234,11 @@ class RansomTrap:
         parent = self.parent or documents_dir()
         if parent is None:
             return
-        d = parent / TRAP_DIR
+        folder, contents = TRAPS[i18n.language()]
+        d = parent / folder
         d.mkdir(exist_ok=True)
         files = {}
-        for name, text in TRAP_FILES.items():
+        for name, text in contents.items():
             p = d / name
             try:
                 with p.open("xb") as f:  # var olan dosyanın üstüne asla yazma
@@ -236,10 +254,9 @@ class RansomTrap:
         self.app.state.set("trap", None)
         d = Path(trap["dir"])
         for name, digest in trap["files"].items():
-            text = TRAP_FILES.get(name, "")
+            text = TRAP_TEXTS.get(name, "")
             try:
-                if self._hash(d / name) == digest and (
-                        name == "OKU BENİ.txt" or (d / name).read_bytes() == text.encode("utf-8-sig")):
+                if self._hash(d / name) == digest and (d / name).read_bytes() == text.encode("utf-8-sig"):
                     (d / name).unlink()
             except OSError:
                 pass
@@ -270,32 +287,32 @@ class RansomTrap:
                 if self.stats.get(name) == sig:
                     continue
                 if self._hash(p) != digest:
-                    bad.append(f"{name}: içeriği değişti")
+                    bad.append(t("{0}: içeriği değişti", name))
                 else:
                     self.stats[name] = sig
             except FileNotFoundError:
-                bad.append(f"{name}: silindi veya adı değişti")
+                bad.append(t("{0}: silindi veya adı değişti", name))
             except OSError:
                 continue  # başka bir program o an okuyor olabilir (yedekleme, antivirüs)
         if not bad:
             return
         writers, suspects = top_writers()
-        facts = [f"Klasör: {d}"] + bad
+        facts = [t("Klasör: {0}", d)] + bad
         try:
             extra = [x.name for x in d.iterdir() if x.name not in trap["files"]][:5]
             if extra:
-                facts.append("Klasördeki yeni dosyalar: " + ", ".join(extra))
+                facts.append(t("Klasördeki yeni dosyalar: ") + ", ".join(extra))
         except OSError:
             pass
-        facts.append("Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): "
+        facts.append(t("Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): ")
                      + writers)
         self.app.trap_alarm = True
         self.app.state.set("trap", None)
         self.app.raise_alert(Alert(
-            HIGH, "Fidye yazılımı tuzağına dokunuldu!", f"{len(bad)} tuzak dosyası değişti veya silindi.", facts=facts,
+            HIGH, t("Fidye yazılımı tuzağına dokunuldu!"), t("{0} tuzak dosyası değişti veya silindi.", len(bad)), facts=facts,
             suspects=suspects,
-            comment="Bu dosyalara normalde kimse dokunmaz. Sen veya evden biri klasörü sildiyse ya da taşıdıysa sorun "
-                    "yok. Değilse bir program şu anda belgelerini şifreliyor olabilir."))
+            comment=t("Bu dosyalara normalde kimse dokunmaz. Sen veya evden biri klasörü sildiyse ya da taşıdıysa "
+                      "sorun yok. Değilse bir program şu anda belgelerini şifreliyor olabilir.")))
 
 
 # --------------------------------------------------------------------------
@@ -382,14 +399,14 @@ class UsbWatcher:
             fresh = key not in self.present
             self.present[key] = 0
             if learning:
-                self.app.trust(key, f"{kind}: {name}", save=False)
+                self.app.trust(key, f"{t(kind)}: {name}", save=False)
             elif fresh and (not self.first or key not in seen):
                 self.app.raise_alert(Alert(
-                    MEDIUM, f"USB takıldı: {kind}", name,
-                    facts=[f"Aygıt: {name}", f"Tür: {kind}", f"Kimlik: {key.split(':', 1)[1]}",
-                           "Daha önce " + ("takılmıştı" if key in seen else "hiç takılmamıştı")],
-                    comment=USB_COMMENTS.get(kind, "Kendin taktıysan sorun yok."),
-                    trust_key=key, trust_label=f"{kind}: {name}"))
+                    MEDIUM, t("USB takıldı: {0}", t(kind)), name,
+                    facts=[t("Aygıt: {0}", name), t("Tür: {0}", t(kind)), t("Kimlik: {0}", key.split(':', 1)[1]),
+                           t("Daha önce ") + (t("takılmıştı") if key in seen else t("hiç takılmamıştı"))],
+                    comment=t(USB_COMMENTS.get(kind, t("Kendin taktıysan sorun yok."))),
+                    trust_key=key, trust_label=f"{t(kind)}: {name}"))
         for key in [k for k in self.present if k not in now]:
             self.present[key] += 1
             if self.present[key] >= self.GONE_AFTER:
@@ -501,11 +518,11 @@ class LanWatcher:
             changed = True
             private = bool(int(mac[:2], 16) & 2)
             self.app.raise_alert(Alert(
-                LOW if learning else MEDIUM, "Ev ağına yeni cihaz katıldı", f"{host or 'Adı bilinmiyor'} ({ip})",
-                facts=[f"Cihaz adı: {host or 'bildirmedi'}", f"IP: {ip}", f"MAC: {mac}"
-                       + (" (rastgele üretilmiş gizlilik adresi)" if private else "")],
-                comment=("Büyük olasılıkla bir telefon veya tablet: bunlar gizlilik için adres değiştirir, bu yüzden "
-                         "tanıdığın bir cihaz da yeni görünebilir. " if private else "")
-                + "Az önce evde yeni bir cihaz bağlandıysa odur. Kimsenin haberi yoksa Wi-Fi şifreni değiştir."))
+                LOW if learning else MEDIUM, t("Ev ağına yeni cihaz katıldı"), f"{host or t("Adı bilinmiyor")} ({ip})",
+                facts=[t("Cihaz adı: {0}", host or t("bildirmedi")), f"IP: {ip}", f"MAC: {mac}"
+                       + (t(" (rastgele üretilmiş gizlilik adresi)") if private else "")],
+                comment=(t("Büyük olasılıkla bir telefon veya tablet: bunlar gizlilik için adres değiştirir, bu "
+                           "yüzden tanıdığın bir cihaz da yeni görünebilir. ") if private else "")
+                + t("Az önce evde yeni bir cihaz bağlandıysa odur. Kimsenin haberi yoksa Wi-Fi şifreni değiştir.")))
         if changed and self.app.state.data.get("home_net"):
             self.app.state.set("home_net", {**home, "devices": devices})

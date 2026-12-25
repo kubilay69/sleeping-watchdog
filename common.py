@@ -5,8 +5,16 @@ import winreg
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from i18n import t
+
 HIGH, MEDIUM, LOW = 3, 2, 1
 SEV_NAME = {HIGH: "YÜKSEK", MEDIUM: "ORTA", LOW: "BİLGİ"}
+
+
+def sev_name(severity: int) -> str:
+    return t(SEV_NAME[severity])
+
+
 CREATE_NO_WINDOW = 0x08000000
 
 

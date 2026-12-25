@@ -7,6 +7,8 @@ from ctypes import wintypes
 
 import psutil
 
+from i18n import t
+
 # Dondurulurlarsa Windows'un kendisi kilitlenir veya kullanıcı bilgisayarı kullanamaz.
 PROTECTED = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe",
              "lsaiso.exe", "svchost.exe", "dwm.exe", "explorer.exe", "fontdrvhost.exe", "sihost.exe", "ctfmon.exe",
@@ -70,20 +72,21 @@ def _same(pid: int, created: float) -> psutil.Process:
             return p
     except psutil.Error:
         pass
-    raise PauseError("Bu program artık çalışmıyor.")
+    raise PauseError(t("Bu program artık çalışmıyor."))
 
 
 def pause(pid: int, created: float) -> list[list]:
     """Programı ve başlattığı alt programları dondurur; [pid, başlama zamanı, ad] listesi döndürür."""
     p = _same(pid, created)
     if not can_pause(pid):
-        raise PauseError("Bu, Windows'un veya bekçi köpeğinin ihtiyaç duyduğu bir program; duraklatırsam bilgisayar kilitlenebilir.")
+        raise PauseError(t("Bu, Windows'un veya bekçi köpeğinin ihtiyaç duyduğu bir program; duraklatırsam "
+                           "bilgisayar kilitlenebilir."))
     done = []
     try:
         p.suspend()  # önce ana program, yeni alt program başlatamasın
         done.append([p.pid, p.create_time(), p.name()])
     except psutil.Error:
-        raise PauseError("Windows bu programı duraklatmama izin vermedi.") from None
+        raise PauseError(t("Windows bu programı duraklatmama izin vermedi.")) from None
     try:
         children = p.children(recursive=True)
     except psutil.Error:

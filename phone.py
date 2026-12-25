@@ -14,6 +14,8 @@ from pathlib import Path
 
 import win32crypt
 
+from i18n import t
+
 TOKEN_RE = re.compile(r"\d{5,20}:[A-Za-z0-9_-]{30,60}")
 
 
@@ -29,9 +31,9 @@ def call(token: str, method: str, params: dict | None = None, timeout: int = 15)
             return json.load(r)["result"]
     except urllib.error.HTTPError as e:
         code = e.code
-        raise PhoneError("Bot anahtarı kabul edilmedi." if code in (401, 404) else f"Telegram hata verdi ({code}).") from None
+        raise PhoneError(t("Bot anahtarı kabul edilmedi.") if code in (401, 404) else t("Telegram hata verdi ({0}).", code)) from None
     except Exception:
-        raise PhoneError("Telegram'a ulaşılamadı. İnternet bağlantını kontrol et.") from None
+        raise PhoneError(t("Telegram'a ulaşılamadı. İnternet bağlantını kontrol et.")) from None
 
 
 class Phone:
@@ -57,7 +59,7 @@ class Phone:
         """Botu doğrular ve kodu gönderen sohbete bağlanır; bağlanan kişinin adını döndürür."""
         token = token.strip()
         if not TOKEN_RE.fullmatch(token):
-            raise PhoneError("Bu bir bot anahtarına benzemiyor. BotFather'ın verdiği satırın tamamını yapıştır.")
+            raise PhoneError(t("Bu bir bot anahtarına benzemiyor. BotFather'ın verdiği satırın tamamını yapıştır."))
         bot = self.api(token, "getMe")["username"]
         code = f"{secrets.randbelow(10**6):06d}"
         show_code(bot, code)
@@ -70,10 +72,10 @@ class Phone:
                     who = m["chat"].get("first_name") or m["chat"].get("username") or "?"
                     self._save({"token": token, "chat": m["chat"]["id"], "who": who})
                     self.api(token, "getUpdates", {"offset": offset})
-                    self.send(f"🐕 {self.dog()} bağlandı. {self.pc} bilgisayarındaki YÜKSEK uyarılar buraya gelecek.")
+                    self.send(t("🐕 {0} bağlandı. {1} bilgisayarındaki YÜKSEK uyarılar buraya gelecek.", self.dog(), self.pc))
                     return who
             time.sleep(0.2)
-        raise PhoneError("Kod gelmedi. Yeniden deneyebilirsin.")
+        raise PhoneError(t("Kod gelmedi. Yeniden deneyebilirsin."))
 
     def _save(self, cfg: dict) -> None:
         blob = win32crypt.CryptProtectData(cfg["token"].encode(), "Watchdog", None, None, None, 0)
@@ -93,8 +95,8 @@ class Phone:
                 pass
 
     def send_alert(self, a) -> None:
-        self.send(f"🐶 {self.dog()} havladı — {self.pc}\n{a.when:%d.%m.%Y %H:%M}\n\n{a.title}\n{a.detail}"
-                  + (f"\n\nYorum: {a.comment}" if a.comment else ""))
+        self.send(t("🐶 {0} havladı — {1}\n{2:%d.%m.%Y %H:%M}\n\n{3}\n{4}", self.dog(), self.pc, a.when, a.title, a.detail)
+                  + (t("\n\nYorum: {0}", a.comment) if a.comment else ""))
 
     def _sender(self) -> None:
         while True:

@@ -1,10 +1,10 @@
-﻿#define AppVer "1.4.0"
+﻿#define AppVer "1.5.0"
 
 [Setup]
 AppId={{B6C1F2A4-7C1E-4E0B-9B5D-3F2A9C7D1E01}
-AppName=Watchdog
+AppName=Sleeping Watchdog
 AppVersion={#AppVer}
-AppVerName=Watchdog {#AppVer}
+AppVerName=Sleeping Watchdog {#AppVer}
 AppPublisher=Watchdog
 DefaultDirName={autopf}\Watchdog
 DisableProgramGroupPage=yes
@@ -17,23 +17,29 @@ OutputDir=..\dist
 OutputBaseFilename=Watchdog-Setup
 SetupIconFile=watchdog.ico
 UninstallDisplayIcon={app}\Watchdog.exe
-UninstallDisplayName=Watchdog (bekçi köpeği)
+UninstallDisplayName=Sleeping Watchdog
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 
 [Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Messages]
-turkish.FinishedLabel=Watchdog kuruldu. Köpük görev çubuğunun sağında, saatin yanında uyuyor.%n%nŞüpheli bir şey olursa havlar; ne olduğunu görmek için köpeğe tıklayın.%n%nNot: Bu hesap yönetici değilse, tam koruma için bir kez oturumu kapatıp açın.
+english.FinishedLabel=Sleeping Watchdog is installed. Your dog is napping next to the clock in the taskbar.%n%nIt barks when something looks wrong; click the dog to see what happened.%n%nNote: if this account isn't an administrator, sign out and back in once for full protection.
+turkish.FinishedLabel=Sleeping Watchdog kuruldu. Köpek görev çubuğunun sağında, saatin yanında uyuyor.%n%nŞüpheli bir şey olursa havlar; ne olduğunu görmek için köpeğe tıklayın.%n%nNot: Bu hesap yönetici değilse, tam koruma için bir kez oturumu kapatıp açın.
+
+[CustomMessages]
+english.Preparing=Getting the dog ready...
+turkish.Preparing=Bekçi köpeği ayarlanıyor...
 
 [Files]
 Source: "..\build\pyi\dist\Watchdog\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "setup-task.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\setup-task.ps1"" -Exe ""{app}\Watchdog.exe"""; Flags: runhidden waituntilterminated; StatusMsg: "Bekçi köpeği ayarlanıyor..."
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\setup-task.ps1"" -Exe ""{app}\Watchdog.exe"""; Flags: runhidden waituntilterminated; StatusMsg: "{cm:Preparing}"
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\setup-task.ps1"" -Remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveWatchdogTask"

@@ -1,7 +1,10 @@
 """Çalıştır: .venv\\Scripts\\python.exe -m unittest tests.test_kopuk
 Geçici klasör kullanır; gerçek ayarlara, günlüğe, Belgeler klasörüne ve Telegram'a dokunmaz."""
+import ast
 import datetime as D
 import os
+import queue
+import string
 import sys
 import tempfile
 import time
@@ -12,11 +15,13 @@ from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="kopuk-test-"))
 os.environ["WATCHDOG_DATA_DIR"] = str(TMP)
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 import analysis  # noqa: E402
 import audio  # noqa: E402
 import disk  # noqa: E402
 import guards  # noqa: E402
+import i18n  # noqa: E402
 import pause  # noqa: E402
 import phone  # noqa: E402
 import psutil  # noqa: E402
@@ -34,6 +39,7 @@ class Fake(w.Watchdog):
     def __init__(self):
         w.STATE_FILE.unlink(missing_ok=True)
         self.cfg = dict(w.DEFAULT_CONFIG)
+        i18n.set_language("tr")
         self.state = w.State()
         self.own_ips = {"127.0.0.1", "-"}
         self.log_error, self.trap_alarm, self.problems = w.log_error, False, {}
@@ -241,6 +247,142 @@ class Settings(unittest.TestCase):
         w.CONFIG_FILE.write_text("{bozuk", encoding="utf-8")
         self.assertEqual(w.load_config()["night_start"], 23)
         self.assertEqual(w.CONFIG_FILE.with_suffix(".bozuk.json").read_text(), "{bozuk")
+
+
+TURKISH = set("çğışÇĞİŞ")
+MODULES = ("watchdog", "guards", "disk", "analysis", "phone", "pause", "settings", "common")
+
+
+class Translation(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_language("tr")
+
+    def test_catalog(self):
+        """Yer tutucular aynı mı, İngilizce metinde Türkçe kalmış mı?"""
+        fields = [(k, v, *(sorted({f[1] for f in string.Formatter().parse(x) if f[1]}) for x in (k, v)))
+                  for k, v in i18n.EN.items()]
+        self.assertEqual([k for k, v, a, b in fields if a != b], [])
+        self.assertEqual([v for v in i18n.EN.values() if TURKISH & set(v)], [])
+
+    def test_every_text_is_translated(self):
+        """Kodda Türkçe karakter içeren her metin sözlükte olmalı (açıklama ve test çıktıları hariç)."""
+        internal = {"yöneticiler", "uzak masaüstü kullanıcıları", "portu açıldı", "disk okunamadı", "görevler okunamadı",
+                    "aygıtlar okunamadı", "imza okunamadı", "Köpük", "Türkçe", "Başlangıç klasörü\\"}
+        prefixes = {k for k, _ in w.ADVICE + w.COMMENTS}
+        missing = []
+        for m in MODULES:
+            tree = ast.parse((ROOT / f"{m}.py").read_text(encoding="utf-8-sig"))
+            docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+            traps = {id(x) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "TRAPS"
+                     for x in ast.walk(n)}
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and (TURKISH | set("öüÖÜ")) & set(n.value) \
+                        and id(n) not in docs | traps and n.value not in i18n.EN and n.value not in internal | prefixes:
+                    missing.append((m, n.lineno, n.value[:70]))
+        self.assertEqual(missing, [])
+        used = {n.args[0].value for m in MODULES
+                for n in ast.walk(ast.parse((ROOT / f"{m}.py").read_text(encoding="utf-8-sig")))
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "t" and isinstance(n.args[0], ast.Constant)}
+        self.assertEqual([k for k in used if k not in i18n.EN], [])
+
+    def test_alerts_in_english(self):
+        a = Fake()
+        i18n.set_language("en")
+        r = w.SecurityRules(a)
+        d = {"TargetUserName": "bob", "SubjectUserName": "amy", "IpAddress": "9.9.9.9", "LogonType": "10", "MemberName": "x"}
+        for h in r.handlers().values():
+            x = h({"id": 1, "time": "", "data": dict(d)})
+            if x:
+                a.raise_alert(x)
+        for e in [fail(EDGE)] * 5 + [fail(SVC, "7", via="User32")] * 5:
+            x = r.failed_logon(e)
+            if x:
+                a.raise_alert(x)
+        for h in list(w.defender_handlers().values()) + list(disk.disk_event_handlers().values()):
+            for prov in ("disk", "Ntfs"):
+                x = h({"id": 1, "provider": prov, "data": {"Threat Name": "T", "Path": "C:\\x"}})
+                if x:
+                    a.raise_alert(x)
+        a.raise_alert(w.system_handlers(a.state)[7045]({"data": {"ServiceName": "s", "ImagePath": EDGE}}))
+        a.raise_alert(w.SystemConfigWatcher.autorun_alert(i18n.t("Açılışa yeni program eklendi"), "HKCU\\Run\\T", EDGE))
+        task = guards.TaskWatcher(a)
+        a.raise_alert(task.describe("\\T", ["powershell.exe x"], guards.task_meta(xml("a")), True))
+        a.state.data["usb_seen"] = []
+        guards.UsbWatcher(a, lambda: {"usb-disk:B": ("USB bellek veya disk", "K")}).poll()
+        a.write_log(Alert(MEDIUM, "x"))
+        a._weekly_report()
+        self.assertGreater(len(a.raised), 20)
+        for x in a.raised:
+            text = "\n".join([x.title, x.detail, x.comment, x.advice or w.advice_for(x.title), x.trust_label, *x.facts])
+            self.assertFalse(TURKISH & set(text), text)
+            self.assertTrue(x.comment, x.title)
+            self.assertNotEqual(w.advice_for(x.title), i18n.t(w.ADVICE[-1][1]), x.title)
+
+    def test_windows_open_in_both_languages(self):
+        """Gerçek pencereleri iki dilde de kurar; çevrilmemiş veya eksik parça kalmamalı."""
+        for lang in ("tr", "en"):
+            a = Fake()
+            a.cfg["language"] = lang
+            i18n.set_language(lang)
+            a.open_log = lambda: None
+            a.lan = types.SimpleNamespace(is_home=lambda: False)
+            a.phone = types.SimpleNamespace(on=False)
+            a.raise_alert(Alert(MEDIUM, i18n.t("Disk dolmak üzere"), "x", facts=["y"], trust_key="k"))
+            out = queue.Queue()
+
+            def texts(x):
+                got = [str(x.cget("text"))] if "text" in x.keys() else []
+                return got + [y for c in x.winfo_children() for y in texts(c)]
+
+            def build(win):
+                try:
+                    win._fill()
+                    win._settings_window()
+                    win._trusted_window()
+                    win._phone_window()
+                    win._welcome_window()
+                    s = win.settings
+                    out.put((texts(win.root) + [win.text.get("1.0", "end")], hasattr(s, "home") and hasattr(s, "phone")))
+                except Exception as e:
+                    out.put((repr(e), False))
+            win = w.AlertWindow(a)
+            for _ in range(50):
+                if hasattr(win, "log_button"):
+                    break
+                time.sleep(.1)
+            win.root.after(0, build, win)
+            found, complete = out.get(timeout=15)
+            win.close()
+            time.sleep(.5)
+            self.assertTrue(complete, found)
+            if lang == "en":
+                self.assertEqual([x for x in found if TURKISH & set(x) and x != "Türkçe"], [])
+
+    def test_language_setting(self):
+        a = Fake()
+        a.cfg = w.load_config()
+        a.apply_settings({"language": "en"})
+        self.assertEqual((i18n.language(), w.load_config()["language"]), ("en", "en"))
+        self.assertIn("renamed", a.shown)
+        self.assertEqual(settings.validate({"language": "Türkçe"})[0], {"language": "tr"})
+        w.CONFIG_FILE.unlink()
+        i18n_detect, i18n.detect = i18n.detect, lambda: "en"
+        try:
+            self.assertEqual(w.load_config()["dog_name"], "Buddy")
+        finally:
+            i18n.detect = i18n_detect
+
+    def test_english_trap(self):
+        d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
+        i18n.set_language("en")
+        t = guards.RansomTrap(a, d)
+        t.poll()
+        self.assertTrue((d / "_Watchdog trap - DO NOT DELETE" / "READ ME.txt").exists())
+        i18n.set_language("tr")  # dil değişse de tuzak tanınır ve kaldırılır
+        t.poll()
+        a.cfg["ransomware_trap"] = False
+        t.poll()
+        self.assertEqual((a.raised, list(d.iterdir())), ([], []))
 
 
 class Tasks(unittest.TestCase):

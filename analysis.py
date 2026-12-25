@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from common import CREATE_NO_WINDOW
+from i18n import t
 
 POWERSHELL = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                           r"System32\WindowsPowerShell\v1.0\powershell.exe")
@@ -132,38 +133,38 @@ def inspect(path: str) -> FileInfo:
 
 def file_facts(info: FileInfo) -> list[str]:
     if not info.path:
-        return ["Program: Windows bildirmedi"]
+        return [t("Program: Windows bildirmedi")]
     if not info.exists:
-        return [f"Dosya: {info.path} (bulunamadı veya okunamıyor)"]
+        return [t("Dosya: {0} (bulunamadı veya okunamıyor)", info.path)]
     if info.signed:
-        sig = f"geçerli — {info.signer}"
+        sig = t("geçerli — {0}", info.signer)
     elif info.status == "NotSigned":
-        sig = "yok"
+        sig = t("yok")
     elif info.status == "HashMismatch":
-        sig = "BOZUK — dosya imzalandıktan sonra değiştirilmiş"
+        sig = t("BOZUK — dosya imzalandıktan sonra değiştirilmiş")
     elif info.status == "?":
-        sig = "kontrol edilemedi"
+        sig = t("kontrol edilemedi")
     else:
-        sig = f"doğrulanamadı ({info.status})"
-    return [f"Dosya: {info.path}", f"İmza: {sig}",
-            f"Dosya tarihi: {datetime.fromtimestamp(info.modified):%d.%m.%Y %H:%M}"]
+        sig = t("doğrulanamadı ({0})", info.status)
+    return [t("Dosya: {0}", info.path), t("İmza: {0}", sig),
+            t("Dosya tarihi: {0:%d.%m.%Y %H:%M}", datetime.fromtimestamp(info.modified))]
 
 
 def file_comment(info: FileInfo) -> str:
     if not info.path or not info.exists:
-        return "Programın dosyasına ulaşamadım, bu yüzden güvenli olup olmadığını söyleyemem."
+        return t("Programın dosyasına ulaşamadım, bu yüzden güvenli olup olmadığını söyleyemem.")
     if info.status == "HashMismatch":
-        return "Ciddiye al: bu dosya imzalandıktan sonra değiştirilmiş. Normal programlarda bu olmaz."
+        return t("Ciddiye al: bu dosya imzalandıktan sonra değiştirilmiş. Normal programlarda bu olmaz.")
     if info.name.lower() in SCRIPT_HOSTS:
-        return (f"{info.name} başka komutları çalıştıran genel bir araç. Kendisi zararsız olsa da asıl önemli olan "
-                "ona ne çalıştırttıkları; yukarıdaki komutu tanımıyorsan araştır.")
+        return (t("{0} başka komutları çalıştıran genel bir araç. Kendisi zararsız olsa da asıl önemli olan ona ne "
+                  "çalıştırttıkları; yukarıdaki komutu tanımıyorsan araştır.", info.name))
     if info.signed:
-        return (f"Büyük olasılıkla normal: program {info.signer} tarafından imzalanmış. İmza, programı kimin "
-                "yaptığını gösterir; bu adı tanımıyorsan yine de araştır.")
+        return (t("Büyük olasılıkla normal: program {0} tarafından imzalanmış. İmza, programı kimin yaptığını "
+                  "gösterir; bu adı tanımıyorsan yine de araştır.", info.signer))
     if info.status == "?":
-        return "Programın imzasını kontrol edemedim, bu yüzden güvenli olup olmadığını söyleyemem."
+        return t("Programın imzasını kontrol edemedim, bu yüzden güvenli olup olmadığını söyleyemem.")
     if info.user_writable:
-        return ("Dikkat: program imzasız ve herhangi bir programın dosya bırakabileceği bir klasörde. Az önce sen "
-                "kurmadıysan ciddiye al ve Defender ile tarat.")
-    return ("Program imzasız. Küçük ve ücretsiz programlarda bu normal olabilir, ama kimin yaptığını doğrulayamadım. "
-            "Sen kurmadıysan araştır.")
+        return (t("Dikkat: program imzasız ve herhangi bir programın dosya bırakabileceği bir klasörde. Az önce "
+                  "sen kurmadıysan ciddiye al ve Defender ile tarat."))
+    return (t("Program imzasız. Küçük ve ücretsiz programlarda bu normal olabilir, ama kimin yaptığını "
+              "doğrulayamadım. Sen kurmadıysan araştır."))

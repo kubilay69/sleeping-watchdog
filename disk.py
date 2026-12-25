@@ -15,7 +15,8 @@ import win32file
 import analysis
 import pause
 from common import HIGH, LOW, MEDIUM, Alert, reg_get
-from guards import HKCU, TRAP_DIR, top_writers
+from guards import HKCU, TRAP_DIRS, top_writers
+from i18n import t
 
 # --------------------------------------------------------------------------
 # Belgelerde toplu değişiklik
@@ -98,15 +99,15 @@ class FileWatcher:
 
     def start(self) -> None:
         for f in self.folders if self.folders is not None else user_folders():
-            t = self.threads.get(f)
-            if (t is None or not t.is_alive()) and f.is_dir():
+            th = self.threads.get(f)
+            if (th is None or not th.is_alive()) and f.is_dir():
                 self.threads[f] = threading.Thread(target=self._run, args=(f,), daemon=True)
                 self.threads[f].start()
 
     def _absorb(self) -> None:
         while self.events:
-            t, action, path = self.events.popleft()
-            if f"\\{TRAP_DIR}\\" in path or path.rsplit("\\", 1)[-1].startswith("~$"):
+            when, action, path = self.events.popleft()
+            if any(f"\\{d}\\" in path for d in TRAP_DIRS) or path.rsplit("\\", 1)[-1].startswith("~$"):
                 continue
             ext = os.path.splitext(path)[1].lower()
             if action == RENAMED_FROM:
@@ -114,17 +115,17 @@ class FileWatcher:
             elif action == RENAMED_TO:
                 old, self.renaming = self.renaming, ""
                 if os.path.splitext(old)[1].lower() in DOC_TYPES and old not in self.created:
-                    self.changed[old] = (t, path, "renamed")
+                    self.changed[old] = (when, path, "renamed")
                 else:
-                    self.created[path] = t  # programlar güvenli kayıt için geçici dosyayı yeniden adlandırır
+                    self.created[path] = when  # programlar güvenli kayıt için geçici dosyayı yeniden adlandırır
             elif ext in DOC_TYPES:
                 if action == CREATED:
-                    self.created[path] = t
+                    self.created[path] = when
                 elif action == DELETED:
                     if self.created.pop(path, None) is None:
-                        self.changed[path] = (t, path, "deleted")
+                        self.changed[path] = (when, path, "deleted")
                 elif action == MODIFIED and path not in self.created:
-                    self.changed[path] = (t, path, "modified")
+                    self.changed[path] = (when, path, "modified")
         old = time.time() - self.WINDOW
         self.changed = {k: v for k, v in self.changed.items() if v[0] > old}
         self.created = {k: v for k, v in self.created.items() if v > old}
@@ -141,31 +142,33 @@ class FileWatcher:
         broken = [now for old, now in sample if looks_broken(now, os.path.splitext(old)[1].lower())]
         n_strange = sum(strange.values())
         if len(broken) >= 5 or n_strange >= 10:
-            sev, title, key = HIGH, "Belgelerin bozuluyor olabilir!", "files-broken"
+            sev, title, key = HIGH, t("Belgelerin bozuluyor olabilir!"), "files-broken"
         elif len(self.changed) >= self.app.cfg["file_change_threshold"]:
-            sev, title, key = MEDIUM, "Kısa sürede çok belge değişti", "files-many"
+            sev, title, key = MEDIUM, t("Kısa sürede çok belge değişti"), "files-many"
         else:
             return
         if self.app.cooling(key):
             return
-        names = {"modified": "içeriği değişen", "renamed": "adı değişen", "deleted": "silinen veya taşınan"}
+        names = {"modified": t("içeriği değişen"), "renamed": t("adı değişen"), "deleted": t("silinen veya taşınan")}
         where = Counter(os.path.dirname(k) for k in self.changed).most_common(3)
         facts = [", ".join(f"{n} {names[k]}" for k, n in kinds.most_common())]
         if broken:
-            facts.append(f"İçeriği türüne uymayan: {len(broken)} dosya (örnek: {os.path.basename(broken[0])})")
+            facts.append(t("İçeriği türüne uymayan: {0} dosya (örnek: {1})", len(broken), os.path.basename(broken[0])))
         if strange:
-            facts.append("Yeni uzantılar: " + ", ".join(f"{e or '(yok)'} ({n})" for e, n in strange.most_common(3)))
-        facts += [f"Klasör: {d} ({n})" for d, n in where]
+            facts.append(t("Yeni uzantılar: ") + ", ".join(f"{e or t("(yok)")} ({n})" for e, n in strange.most_common(3)))
+        facts += [t("Klasör: {0} ({1})", d, n) for d, n in where]
         if time.time() - self.overflow < self.WINDOW:
-            facts.append("Değişiklikler çok hızlı olduğu için hepsini sayamadım; gerçek sayı daha fazla olabilir")
+            facts.append(t("Değişiklikler çok hızlı olduğu için hepsini sayamadım; gerçek sayı daha fazla olabilir"))
         writers, suspects = top_writers()
-        facts.append(f"Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): {writers}")
+        facts.append(t("Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): {0}", writers))
         self.app.raise_alert(Alert(
-            sev, title, f"Son 1 dakikada {len(self.changed)} belge değişti.", key=key, facts=facts, suspects=suspects,
-            comment="Belgelerin içi veya uzantısı toplu olarak bozulmuş görünüyor. Fidye yazılımı tam olarak böyle davranır. "
-                    "Dosyaları bilerek şifreleyen veya dönüştüren bir program çalıştırmadıysan ciddiye al." if sev == HIGH else
-                    "Dosyaların içi sağlam görünüyor ya da denetlenemedi. Toplu silme, taşıma, fotoğraf düzenleme, yedekleme "
-                    "veya bulut eşitlemesi buna yol açar. O sırada böyle bir şey yapmadıysan bak."))
+            sev, title, t("Son 1 dakikada {0} belge değişti.", len(self.changed)), key=key, facts=facts, suspects=suspects,
+            comment=t("Belgelerin içi veya uzantısı toplu olarak bozulmuş görünüyor. Fidye yazılımı tam olarak "
+                      "böyle davranır. Dosyaları bilerek şifreleyen veya dönüştüren bir program çalıştırmadıysan "
+                      "ciddiye al.") if sev == HIGH else
+                    t("Dosyaların içi sağlam görünüyor ya da denetlenemedi. Toplu silme, taşıma, fotoğraf "
+                      "düzenleme, yedekleme veya bulut eşitlemesi buna yol açar. O sırada böyle bir şey "
+                      "yapmadıysan bak.")))
 
 
 # --------------------------------------------------------------------------
@@ -228,12 +231,14 @@ class WriteWatcher:
             pids = [str(k[0]) for k in live][:5]
             top = sorted(live, key=lambda k: cur[k][1], reverse=True)[:1]
             self.app.raise_alert(Alert(
-                LOW if now - since < self.LEARN_SECONDS else MEDIUM, "Bir program diske çok yazıyor",
-                f"{info.name} son 5 dakikada yaklaşık {n / 1e9:.1f} GB yazdı.",
-                facts=analysis.file_facts(info) + [f"PID: {', '.join(pids) or 'kapanmış'}"],
+                LOW if now - since < self.LEARN_SECONDS else MEDIUM, t("Bir program diske çok yazıyor"),
+                t("{0} son 5 dakikada yaklaşık {1:.1f} GB yazdı.", info.name, n / 1e9),
+                facts=analysis.file_facts(info) + [f"PID: {', '.join(pids) or t("kapanmış")}"],
                 suspects=[(*k, info.name) for k in top if pause.can_pause(k[0])],
-                comment=analysis.file_comment(info) + " Oyun indirme, güncelleme, yedekleme ve video işleme çok yazar. Sayıya "
-                "programın diske gitmeyen aktarımları da karışabilir. Bu programı artık tanıyorum, bir daha uyarmam."))
+                comment=analysis.file_comment(info) + t(" Oyun indirme, güncelleme, yedekleme ve video işleme çok "
+                                                        "yazar. Sayıya programın diske gitmeyen aktarımları da "
+                                                        "karışabilir. Bu programı artık tanıyorum, bir daha "
+                                                        "uyarmam.")))
 
 
 # --------------------------------------------------------------------------
@@ -288,22 +293,24 @@ class DiskWatcher:
             while now - h[0][0] > 3600:
                 h.popleft()
             peak = max(f for _, f in h)
-            facts = [f"Sürücü: {drive}", f"Boş alan: {free / 1e9:.1f} GB / {total / 1e9:.0f} GB"]
+            facts = [t("Sürücü: {0}", drive), t("Boş alan: {0:.1f} GB / {1:.0f} GB", free / 1e9, total / 1e9)]
             if peak - free >= self.DROP:
                 h.clear()
                 h.append((now, free))
                 writers, suspects = top_writers()
                 self.app.raise_alert(Alert(
-                    MEDIUM, "Disk hızla doldu", f"{drive} sürücüsünde son 1 saatte {(peak - free) / 1e9:.0f} GB azaldı.",
-                    facts=facts + [f"Şu an en çok yazanlar: {writers}"], suspects=suspects,
-                    comment="Büyük bir oyun, video veya güncelleme indirdiysen normal. İndirmediysen yeri neyin doldurduğunu bul."))
+                    MEDIUM, t("Disk hızla doldu"), t("{0} sürücüsünde son 1 saatte {1:.0f} GB azaldı.", drive, (peak - free) / 1e9),
+                    facts=facts + [t("Şu an en çok yazanlar: {0}", writers)], suspects=suspects,
+                    comment=t("Büyük bir oyun, video veya güncelleme indirdiysen normal. İndirmediysen yeri neyin "
+                              "doldurduğunu bul.")))
             if free / total * 100 < self.app.cfg["disk_low_percent"]:
                 warned = self.app.state.data.get("low_disk", {})
                 if now - warned.get(drive, 0) > 7 * 86400:
                     self.app.state.set("low_disk", {**warned, drive: now})
                     self.app.raise_alert(Alert(
-                        MEDIUM, "Disk dolmak üzere", f"{drive} sürücüsünde {free / 1e9:.1f} GB boş yer kaldı.", facts=facts,
-                        comment="Bu bir saldırı işareti değil. Ama disk dolarsa Windows yavaşlar ve güncellemeler kurulamaz."))
+                        MEDIUM, t("Disk dolmak üzere"), t("{0} sürücüsünde {1:.1f} GB boş yer kaldı.", drive, free / 1e9), facts=facts,
+                        comment=t("Bu bir saldırı işareti değil. Ama disk dolarsa Windows yavaşlar ve "
+                                  "güncellemeler kurulamaz.")))
 
     def check_health(self) -> None:
         disks = self.health()
@@ -316,8 +323,8 @@ class DiskWatcher:
                 warned = {**warned, d["name"]: time.time()}
                 self.app.state.set("bad_disks", warned)
                 self.app.raise_alert(Alert(
-                    HIGH, "Disk arızası belirtisi", f"Windows '{d['name']}' diskinin sağlıklı olmadığını bildiriyor.",
-                    facts=[f"Disk: {d['name']}", f"Durum: {d['status']}"], comment=FAILURE_COMMENT))
+                    HIGH, t("Disk arızası belirtisi"), t("Windows '{0}' diskinin sağlıklı olmadığını bildiriyor.", d['name']),
+                    facts=[t("Disk: {0}", d['name']), t("Durum: {0}", d['status'])], comment=t(FAILURE_COMMENT)))
 
 
 FAILURE_COMMENT = ("Bu bir saldırı değil, donanım sorunu olabilir. Disk aniden bozulabilir; önce önemli dosyalarını "
@@ -331,9 +338,9 @@ def disk_event_handlers() -> dict:
             if not ev["provider"].lower().endswith(provider):
                 return None
             d = ev["data"]
-            dev = d.get("DriveName") or d.get("DeviceName") or d.get("Data") or "bildirilmedi"
-            return Alert(sev, "Disk arızası belirtisi", what, key=f"disk-event-{provider}-{ev['id']}",
-                         facts=[f"Aygıt: {dev}", f"Kayıt: {ev['provider']} {ev['id']}"], comment=FAILURE_COMMENT)
+            dev = d.get("DriveName") or d.get("DeviceName") or d.get("Data") or t("bildirilmedi")
+            return Alert(sev, t("Disk arızası belirtisi"), t(what), key=f"disk-event-{provider}-{ev['id']}",
+                         facts=[t("Aygıt: {0}", dev), t("Kayıt: {0} {1}", ev['provider'], ev['id'])], comment=t(FAILURE_COMMENT))
         return h
     return {7: handler("disk", HIGH, "Diskte bozuk bir alan bulundu."),
             52: handler("disk", HIGH, "Disk yakında bozulabileceğini bildirdi."),

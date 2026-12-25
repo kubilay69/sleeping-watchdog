@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ipaddress
 
+from i18n import LANGUAGES, t
+
 # (anahtar, tür, etiket, açıklama) — tür: bool, (en az, en çok) sayı aralığı, "text" veya "list"
 TABS = [
     ("Ses", [
@@ -40,6 +42,7 @@ TABS = [
         ("ignore_listener_processes", "list", "Port açınca uyarmayacağım programlar", "Virgülle ayır, örnek: spotify.exe"),
     ]),
     ("Görünüm", [
+        ("language", LANGUAGES, "Dil", ""),
         ("dog_name", "text", "Köpeğin adı", ""),
         ("animate", bool, "Uyurken hafif animasyon", ""),
     ]),
@@ -53,6 +56,8 @@ def to_form(key: str, value):
     kind = FIELDS[key][1]
     if kind is bool:
         return bool(value)
+    if isinstance(kind, dict):
+        return kind.get(value, kind["auto"])
     if kind == "list":
         return ", ".join(map(str, value))
     if key in PERCENT:
@@ -65,14 +70,17 @@ def validate(form: dict) -> tuple[dict, list[str]]:
     clean, errors = {}, []
     for key, value in form.items():
         _, kind, label, _ = FIELDS[key]
+        label = t(label)
         if kind is bool:
             clean[key] = bool(value)
+        elif isinstance(kind, dict):  # etiket veya kod
+            clean[key] = next((c for c, name in kind.items() if value in (c, name)), "auto")
         elif kind == "text":
             text = " ".join(str(value).split())
             if 1 <= len(text) <= 20:
                 clean[key] = text
             else:
-                errors.append(f"{label}: 1 ile 20 harf arasında olmalı.")
+                errors.append(t("{0}: 1 ile 20 harf arasında olmalı.", label))
         elif kind == "list":
             items = list(dict.fromkeys(x.strip() for x in str(value).split(",") if x.strip()))
             if key == "ignore_remote_ips":
@@ -80,7 +88,7 @@ def validate(form: dict) -> tuple[dict, list[str]]:
                     try:
                         ipaddress.ip_address(x)
                     except ValueError:
-                        errors.append(f"{label}: '{x}' geçerli bir IP adresi değil.")
+                        errors.append(t("{0}: '{1}' geçerli bir IP adresi değil.", label, x))
             clean[key] = items
         else:
             low, high = kind
@@ -90,9 +98,9 @@ def validate(form: dict) -> tuple[dict, list[str]]:
                     raise ValueError
                 clean[key] = n / 100 if key in PERCENT else n
             except ValueError:
-                errors.append(f"{label}: {low} ile {high} arasında bir sayı olmalı.")
+                errors.append(t("{0}: {1} ile {2} arasında bir sayı olmalı.", label, low, high))
     if clean.get("night_mode") and "night_start" in clean and clean["night_start"] == clean.get("night_end"):
-        errors.append("Gece başlangıcı ve bitişi aynı saat olamaz.")
+        errors.append(t("Gece başlangıcı ve bitişi aynı saat olamaz."))
     return clean, errors
 
 
@@ -102,7 +110,7 @@ class SettingsWindow:
         import tkinter as tk
         from tkinter import ttk
         self.parent, self.app = parent, parent.app
-        self.win = w = parent._dialog("Ayarlar")
+        self.win = w = parent._dialog(t("Ayarlar"))
         w.resizable(False, False)
         self.vars: dict = {}
         font, small = ("Segoe UI", 10), ("Segoe UI", 9)
@@ -110,10 +118,11 @@ class SettingsWindow:
         book.pack(fill="both", expand=True, padx=12, pady=(12, 4))
         for title, fields in TABS:
             tab = tk.Frame(book, padx=14, pady=10)
-            book.add(tab, text=f"  {title}  ")
+            book.add(tab, text=f"  {t(title)}  ")
             tab.columnconfigure(0, weight=1)
             row = 0
             for key, kind, label, hint in fields:
+                label, hint = t(label), t(hint)
                 value = to_form(key, self.app.cfg[key])
                 if kind is bool:
                     var = tk.BooleanVar(w, value)
@@ -122,7 +131,10 @@ class SettingsWindow:
                 else:
                     var = tk.StringVar(w, value)
                     tk.Label(tab, text=label, font=font, anchor="w").grid(row=row, column=0, sticky="w", padx=4, pady=(6, 0))
-                    if isinstance(kind, tuple):
+                    if isinstance(kind, dict):
+                        ttk.Combobox(tab, textvariable=var, values=list(kind.values()), state="readonly", width=24,
+                                     font=font).grid(row=row, column=1, sticky="e", pady=(6, 0))
+                    elif isinstance(kind, tuple):
                         tk.Spinbox(tab, from_=kind[0], to=kind[1], textvariable=var, width=6, font=font).grid(
                             row=row, column=1, sticky="e", pady=(6, 0))
                     else:
@@ -134,7 +146,7 @@ class SettingsWindow:
                         row=row, column=0, columnspan=2, sticky="w", padx=26 if kind is bool else 4)
                     row += 1
             if title == "Ses":
-                tk.Button(tab, text="Havlamayı dene", font=small, command=self.app.test_alarm).grid(
+                tk.Button(tab, text=t("Havlamayı dene"), font=small, command=self.app.test_alarm).grid(
                     row=row, column=0, sticky="w", pady=(12, 0))
             elif title == "Nöbetçiler":
                 self.home = tk.Label(tab, font=font, anchor="w")
@@ -146,36 +158,41 @@ class SettingsWindow:
                 self.phone.grid(row=row, column=0, sticky="w", padx=4, pady=(12, 0))
                 bar = tk.Frame(tab)
                 bar.grid(row=row, column=1, sticky="e", pady=(12, 0))
-                tk.Button(bar, text="Telefon…", font=small, command=parent._phone_window).pack(side="left", padx=4)
-                tk.Button(bar, text="Tanıdıklar…", font=small, command=parent._trusted_window).pack(side="left")
+                tk.Button(bar, text=t("Telefon…"), font=small, command=parent._phone_window).pack(side="left", padx=4)
+                tk.Button(bar, text=t("Tanıdıklar…"), font=small, command=parent._trusted_window).pack(side="left")
         self.msg = tk.Label(w, font=font, justify="left", wraplength=560, anchor="w")
         self.msg.pack(fill="x", padx=14)
         bar = tk.Frame(w, pady=10)
         bar.pack(fill="x", padx=12)
-        tk.Button(bar, text="  Kaydet  ", font=("Segoe UI", 10, "bold"), command=self.save).pack(side="right")
-        tk.Button(bar, text="Kapat", font=font, command=w.destroy).pack(side="right", padx=8)
+        tk.Button(bar, text=t("  Kaydet  "), font=("Segoe UI", 10, "bold"), command=self.save).pack(side="right")
+        tk.Button(bar, text=t("Kapat"), font=font, command=w.destroy).pack(side="right", padx=8)
         self._refresh()
 
     def _refresh(self) -> None:
         if not self.win.winfo_exists():
             return
         home = self.app.lan.is_home()
-        self.home.config(text="Ev ağı: " + ("yeni cihazlar izleniyor" if home else "izlenmiyor"))
-        self.home_btn.config(text="İzlemeyi bırak" if home else "Bu ağ evim, izle")
+        self.home.config(text=t("Ev ağı: ") + (t("yeni cihazlar izleniyor") if home else t("izlenmiyor")))
+        self.home_btn.config(text=t("İzlemeyi bırak") if home else t("Bu ağ evim, izle"))
         ph = self.app.phone
-        self.phone.config(text="Telefona bildirim: " + (f"açık ({ph.cfg['who']})" if ph.on else "kapalı"))
+        self.phone.config(text=t("Telefona bildirim: ") + (t("açık ({0})", ph.cfg['who']) if ph.on else t("kapalı")))
         self.win.after(1000, self._refresh)
 
     def save(self) -> bool:
         clean, errors = validate({k: v.get() for k, v in self.vars.items()})
+        language = self.app.cfg["language"]
         if not errors:
             try:
                 self.app.apply_settings(clean)
             except OSError as e:
-                errors.append(f"Ayarlar dosyaya yazılamadı: {e.strerror}")
+                errors.append(t("Ayarlar dosyaya yazılamadı: {0}", e.strerror))
         if errors:
             self.msg.config(text="\n".join(errors), fg="#d93025")
             return False
-        self.win.title(f"{self.app.dog} — Ayarlar")
-        self.msg.config(text="Kaydedildi. Yeni ayarlar hemen geçerli.", fg="#1e7d32")
+        if self.app.cfg["language"] != language:  # pencereyi yeni dilde yeniden aç
+            self.win.destroy()
+            self.parent.cmds.put("settings")
+            return True
+        self.win.title(t("{0} — Ayarlar", self.app.dog))
+        self.msg.config(text=t("Kaydedildi. Yeni ayarlar hemen geçerli."), fg="#1e7d32")
         return True

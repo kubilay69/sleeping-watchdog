@@ -32,7 +32,7 @@ Every alert ends with a human sentence, not an event ID. It shows the program be
 
 <div align="center"><img src="docs/alert.png" width="620" alt="Alert window with details, advice and a plain-language comment"></div>
 
-Know what it is? Click **"I know this one"** (*Bunu tanıyorum*) and the dog stops barking about it.
+Know what it is? Click **"I know this one"** and the dog stops barking about it.
 
 ## What makes it bark
 
@@ -57,7 +57,7 @@ Know what it is? Click **"I know this one"** (*Bunu tanıyorum*) and the dog sto
 
 ## Install
 
-You need Windows 10 or 11 and [Python](https://www.python.org/downloads/) (developed and tested on 3.14).
+You need Windows 10 or 11 and [Python](https://www.python.org/downloads/) 3.12 or newer (developed and tested on 3.14).
 
 ```powershell
 git clone https://github.com/kubilay69/sleeping-watchdog.git
@@ -69,9 +69,15 @@ It asks for administrator rights, because Windows only lets administrators read 
 
 To remove it, turn off the ransomware trap in Settings (this removes the decoy files), then run `uninstall.ps1`.
 
+## Settings without config files
+
+Sounds, night hours, limits, watchers, language and the dog's name are all in one window. Changes apply right away.
+
+<div align="center"><img src="docs/settings.png" width="560" alt="Settings window"></div>
+
 ## Good to know
 
-- **The interface is in Turkish for now.** An English version is the next big step, and help is very welcome.
+- **It speaks English and Turkish.** It picks the language from Windows, and you can change it in Settings. To add yours, translate [`lang_en.py`](lang_en.py), a single file of plain text.
 - **It is not an antivirus.** It is an extra pair of ears that works alongside Defender. It can miss things, and it can bark at harmless ones.
 - It polls every few seconds, so a very short-lived program may be gone before the dog can see who started it.
 
@@ -85,6 +91,7 @@ Plain Python, no driver and no background service. The code is small enough to r
 | `guards.py` | Scheduled tasks, ransomware trap, USB, home network |
 | `disk.py` | Bulk file changes, heavy writes, disk space and health |
 | `analysis.py` | Signature checks and the plain-language comments |
+| `i18n.py` · `lang_en.py` | Languages |
 | `pause.py` · `audio.py` · `phone.py` · `settings.py` · `art.py` | Freeze and resume, barking, Telegram, settings, the dog itself |
 
 Run the tests with:
