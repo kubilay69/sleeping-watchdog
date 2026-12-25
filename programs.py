@@ -19,7 +19,7 @@ UNINSTALL = [
 ]
 EXCLUSION_ROOTS = [r"SOFTWARE\Microsoft\Windows Defender\Exclusions",
                    r"SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions"]
-EXCLUSION_KINDS = {"Paths": "Klasör veya dosya", "Extensions": "Dosya uzantısı", "Processes": "Çalışan program"}
+EXCLUSION_KINDS = {"Paths": "Folder or file", "Extensions": "File extension", "Processes": "Running program"}
 
 
 def base_name(name: str) -> str:
@@ -58,7 +58,7 @@ def installed_programs() -> dict[str, dict]:
 
 
 class ProgramWatcher:
-    name = "Yeni programlar"
+    name = "New programs"
     setting = "watch_programs"
 
     def __init__(self, app, read=installed_programs):
@@ -82,29 +82,30 @@ class ProgramWatcher:
         for n in ready[:3]:
             self.app.raise_alert(self.describe(new[n]))
         if len(ready) > 3:
-            self.app.raise_alert(Alert(LOW, t("Yeni program kuruldu"), t("Aynı anda {0} program daha kuruldu.", len(ready) - 3),
+            self.app.raise_alert(Alert(LOW, t("New program installed"), t("{0} more programs were installed at the "
+                                                                          "same time.", len(ready) - 3),
                                        facts=[new[n]["name"] for n in ready[3:20]], quiet=True,
-                                       comment=t("Büyük paketler birçok parçayı birlikte kurar. Az önce bir şey "
-                                                 "kurmadıysan Ayarlar > Uygulamalar'dan bak.")))
+                                       comment=t("Large packages install many parts together. If you didn't just install "
+                                                 "anything, check Settings > Apps.")))
         keep = sorted((set(known) & names) | set(ready))
         if keep != known:
             self.app.state.set("programs", keep)
 
     @staticmethod
     def describe(p: dict) -> Alert:
-        facts = [t("Yayıncı (programın kendi beyanı): {0}", p["publisher"] or t("bildirilmedi"))]
+        facts = [t("Publisher (as claimed by the program): {0}", p["publisher"] or t("not reported"))]
         if p["version"]:
-            facts.append(t("Sürüm: {0}", p["version"]))
+            facts.append(t("Version: {0}", p["version"]))
         if p["folder"]:
-            facts.append(t("Klasör: {0}", p["folder"]))
+            facts.append(t("Folder: {0}", p["folder"]))
         exe = os.path.expandvars(re.sub(r",\s*-?\d+$", "", p["icon"]).strip('" '))
-        comment = t("Az önce sen kurduysan sorun yok. Kurmadıysan başka bir programın yanında gelmiş olabilir; Ayarlar > "
-                    "Uygulamalar'dan kaldırabilirsin.")
+        comment = t("If you just installed it, all is well. If not, it may have come along with another program; you can remove "
+                    "it in Settings > Apps.")
         if exe.lower().endswith(".exe") and os.path.isfile(exe):
             info = analysis.inspect(exe)
             facts += analysis.file_facts(info)
             comment = f"{analysis.file_comment(info)} {comment}"
-        return Alert(LOW, t("Yeni program kuruldu"), p["name"], facts=facts, comment=comment, quiet=True)
+        return Alert(LOW, t("New program installed"), p["name"], facts=facts, comment=comment, quiet=True)
 
 
 def defender_exclusions() -> dict[str, str] | None:
@@ -139,7 +140,7 @@ def risky_exclusion(key: str) -> bool:
 
 
 class ExclusionWatcher:
-    name = "Defender istisnaları"
+    name = "Defender exclusions"
     setting = "watch_defender_exclusions"
 
     def __init__(self, app, read=defender_exclusions):
@@ -153,12 +154,12 @@ class ExclusionWatcher:
         if known is not None:
             for key in cur.keys() - set(known):
                 kind, value = key.split("|", 1)
-                comment = t("Defender artık burayı taramaz. Bazı oyunlar ve geliştirme araçları bunu hız için ister, ama zararlı "
-                            "programlar da saklanmak için aynısını yapar.")
+                comment = t("Defender no longer scans this. Some games and developer tools ask for this to run faster, but "
+                            "malware does the same to hide.")
                 if risky_exclusion(key):
-                    comment += " " + t("Bu istisna çok geniş: zararlı bir dosya buraya kolayca yerleşebilir.")
-                self.app.raise_alert(Alert(HIGH, t("Defender'a istisna eklendi"), value, key=f"exclusion:{key}",
-                                           facts=[t("Tür: {0}", t(EXCLUSION_KINDS[kind]))], comment=comment,
-                                           trust_key=f"exclusion:{key.lower()}", trust_label=t("Defender istisnası: {0}", value)))
+                    comment += " " + t("This exclusion is very broad: a malicious file could easily end up here.")
+                self.app.raise_alert(Alert(HIGH, t("Defender exclusion added"), value, key=f"exclusion:{key}",
+                                           facts=[t("Type: {0}", t(EXCLUSION_KINDS[kind]))], comment=comment,
+                                           trust_key=f"exclusion:{key.lower()}", trust_label=t("Defender exclusion: {0}", value)))
         if known is None or set(known) != set(cur):
             self.app.state.set("defender_exclusions", sorted(cur))

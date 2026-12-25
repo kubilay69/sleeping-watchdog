@@ -72,21 +72,20 @@ def _same(pid: int, created: float) -> psutil.Process:
             return p
     except psutil.Error:
         pass
-    raise PauseError(t("Bu program artık çalışmıyor."))
+    raise PauseError(t("This program is no longer running."))
 
 
 def pause(pid: int, created: float) -> list[list]:
     """Freezes the program and its child processes; returns a list of [pid, start time, name]."""
     p = _same(pid, created)
     if not can_pause(pid):
-        raise PauseError(t("Bu, Windows'un veya bekçi köpeğinin ihtiyaç duyduğu bir program; duraklatırsam "
-                           "bilgisayar kilitlenebilir."))
+        raise PauseError(t("Windows or the watchdog needs this program; pausing it could freeze the PC."))
     done = []
     try:
         p.suspend()  # parent first, so it can't start new children
         done.append([p.pid, p.create_time(), p.name()])
     except psutil.Error:
-        raise PauseError(t("Windows bu programı duraklatmama izin vermedi.")) from None
+        raise PauseError(t("Windows didn't let me pause this program.")) from None
     try:
         children = p.children(recursive=True)
     except psutil.Error:

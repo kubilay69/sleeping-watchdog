@@ -1,6 +1,6 @@
-"""Language support. Source strings are Turkish; lang_en.py holds the English ones.
+"""Language support. Source strings are English; lang_tr.py holds the Turkish ones.
 
-To add a language: copy lang_en.py, translate the values, and register it in CATALOGS and LANGUAGES.
+To add a language: copy lang_tr.py, translate the values, and register it in CATALOGS and LANGUAGES.
 """
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import os
 import sys
 
 from lang_cat import CAT
-from lang_en import EN
+from lang_tr import TR
 
 LANGUAGES = {"auto": "Otomatik / Automatic", "tr": "Türkçe", "en": "English"}
-CATALOGS: dict[str, dict[str, str]] = {"tr": {}, "en": EN}
-_current = "tr"
+CATALOGS: dict[str, dict[str, str]] = {"en": {}, "tr": TR}
+_current = "en"
 _pet = "dog"
 
 

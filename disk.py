@@ -61,7 +61,7 @@ def looks_broken(path: str, ext: str) -> bool:
 
 class FileWatcher:
     """Catches many documents changing in a short time in Documents, Desktop and Pictures."""
-    name = "Belge değişiklikleri"
+    name = "Document changes"
     setting = "watch_files"
     WINDOW = 60
 
@@ -142,33 +142,31 @@ class FileWatcher:
         broken = [now for old, now in sample if looks_broken(now, os.path.splitext(old)[1].lower())]
         n_strange = sum(strange.values())
         if len(broken) >= 5 or n_strange >= 10:
-            sev, title, key = HIGH, t("Belgelerin bozuluyor olabilir!"), "files-broken"
+            sev, title, key = HIGH, t("Your documents may be getting scrambled!"), "files-broken"
         elif len(self.changed) >= self.app.cfg["file_change_threshold"]:
-            sev, title, key = MEDIUM, t("Kısa sürede çok belge değişti"), "files-many"
+            sev, title, key = MEDIUM, t("Many documents changed at once"), "files-many"
         else:
             return
         if self.app.cooling(key):
             return
-        names = {"modified": t("içeriği değişen"), "renamed": t("adı değişen"), "deleted": t("silinen veya taşınan")}
+        names = {"modified": t("changed"), "renamed": t("renamed"), "deleted": t("deleted or moved")}
         where = Counter(os.path.dirname(k) for k in self.changed).most_common(3)
         facts = [", ".join(f"{n} {names[k]}" for k, n in kinds.most_common())]
         if broken:
-            facts.append(t("İçeriği türüne uymayan: {0} dosya (örnek: {1})", len(broken), os.path.basename(broken[0])))
+            facts.append(t("Content doesn't match the file type: {0} file(s) (e.g. {1})", len(broken), os.path.basename(broken[0])))
         if strange:
-            facts.append(t("Yeni uzantılar: ") + ", ".join(f"{e or t("(yok)")} ({n})" for e, n in strange.most_common(3)))
-        facts += [t("Klasör: {0} ({1})", d, n) for d, n in where]
+            facts.append(t("New extensions: ") + ", ".join(f"{e or t("(none)")} ({n})" for e, n in strange.most_common(3)))
+        facts += [t("Folder: {0} ({1})", d, n) for d, n in where]
         if time.time() - self.overflow < self.WINDOW:
-            facts.append(t("Değişiklikler çok hızlı olduğu için hepsini sayamadım; gerçek sayı daha fazla olabilir"))
+            facts.append(t("Changes came too fast to count them all; the real number may be higher"))
         writers, suspects = top_writers()
-        facts.append(t("Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): {0}", writers))
+        facts.append(t("Writing most to disk right now (doesn't mean they're guilty): {0}", writers))
         self.app.raise_alert(Alert(
-            sev, title, t("Son 1 dakikada {0} belge değişti.", len(self.changed)), key=key, facts=facts, suspects=suspects,
-            comment=t("Belgelerin içi veya uzantısı toplu olarak bozulmuş görünüyor. Fidye yazılımı tam olarak "
-                      "böyle davranır. Dosyaları bilerek şifreleyen veya dönüştüren bir program çalıştırmadıysan "
-                      "ciddiye al.") if sev == HIGH else
-                    t("Dosyaların içi sağlam görünüyor ya da denetlenemedi. Toplu silme, taşıma, fotoğraf "
-                      "düzenleme, yedekleme veya bulut eşitlemesi buna yol açar. O sırada böyle bir şey "
-                      "yapmadıysan bak.")))
+            sev, title, t("{0} documents changed in the last minute.", len(self.changed)), key=key, facts=facts, suspects=suspects,
+            comment=t("Many documents have scrambled content or strange extensions. That is exactly how ransomware "
+                      "behaves. Unless you're running something that encrypts or converts files on purpose, take this seriously.") if sev == HIGH else
+                    t("The files look intact or couldn't be checked. Bulk deleting, moving, photo editing, backups and cloud "
+                      "sync all cause this. If you weren't doing any of that, take a look.")))
 
 
 # --------------------------------------------------------------------------
@@ -177,7 +175,7 @@ class FileWatcher:
 
 class WriteWatcher:
     """Reports a program that suddenly writes a lot of data and hasn't done so before."""
-    name = "Diske yazma"
+    name = "Disk writes"
     setting = "watch_disk_writes"
     every, WINDOW = 30, 300
     LEARN_SECONDS = 3 * 86400
@@ -231,14 +229,13 @@ class WriteWatcher:
             pids = [str(k[0]) for k in live][:5]
             top = sorted(live, key=lambda k: cur[k][1], reverse=True)[:1]
             self.app.raise_alert(Alert(
-                LOW if now - since < self.LEARN_SECONDS else MEDIUM, t("Bir program diske çok yazıyor"),
-                t("{0} son 5 dakikada yaklaşık {1:.1f} GB yazdı.", info.name, n / 1e9),
-                facts=analysis.file_facts(info) + [f"PID: {', '.join(pids) or t("kapanmış")}"],
+                LOW if now - since < self.LEARN_SECONDS else MEDIUM, t("A program is writing a lot to disk"),
+                t("{0} wrote about {1:.1f} GB in the last 5 minutes.", info.name, n / 1e9),
+                facts=analysis.file_facts(info) + [f"PID: {', '.join(pids) or t("closed")}"],
                 suspects=[(*k, info.name) for k in top if pause.can_pause(k[0])],
-                comment=analysis.file_comment(info) + t(" Oyun indirme, güncelleme, yedekleme ve video işleme çok "
-                                                        "yazar. Sayıya programın diske gitmeyen aktarımları da "
-                                                        "karışabilir. Bu programı artık tanıyorum, bir daha "
-                                                        "uyarmam.")))
+                comment=analysis.file_comment(info) + t(" Game downloads, updates, backups and video editing write a lot. The "
+                                                        "number may include transfers that never reached the disk. I know this "
+                                                        "program now and won't warn about it again.")))
 
 
 # --------------------------------------------------------------------------
@@ -267,7 +264,7 @@ def disk_health() -> list[dict]:
 
 
 class DiskWatcher:
-    name = "Disk durumu"
+    name = "Disk status"
     setting = "watch_disk_health"
     every, HEALTH_EVERY = 300, 6 * 3600
     DROP = 30e9  # report when free space drops this much in an hour
@@ -293,42 +290,41 @@ class DiskWatcher:
             while now - h[0][0] > 3600:
                 h.popleft()
             peak = max(f for _, f in h)
-            facts = [t("Sürücü: {0}", drive), t("Boş alan: {0:.1f} GB / {1:.0f} GB", free / 1e9, total / 1e9)]
+            facts = [t("Drive: {0}", drive), t("Free space: {0:.1f} GB / {1:.0f} GB", free / 1e9, total / 1e9)]
             if peak - free >= self.DROP:
                 h.clear()
                 h.append((now, free))
                 writers, suspects = top_writers()
                 self.app.raise_alert(Alert(
-                    MEDIUM, t("Disk hızla doldu"), t("{0} sürücüsünde son 1 saatte {1:.0f} GB azaldı.", drive, (peak - free) / 1e9),
-                    facts=facts + [t("Şu an en çok yazanlar: {0}", writers)], suspects=suspects,
-                    comment=t("Büyük bir oyun, video veya güncelleme indirdiysen normal. İndirmediysen yeri neyin "
-                              "doldurduğunu bul.")))
+                    MEDIUM, t("Disk is filling up fast"), t("{0} lost {1:.0f} GB of free space in the last hour.", drive, (peak - free) / 1e9),
+                    facts=facts + [t("Writing most right now: {0}", writers)], suspects=suspects,
+                    comment=t("Normal if you downloaded a big game, video or update. If not, find out what is using the space.")))
             if free / total * 100 < self.app.cfg["disk_low_percent"]:
                 warned = self.app.state.data.get("low_disk", {})
                 if now - warned.get(drive, 0) > 7 * 86400:
                     self.app.state.set("low_disk", {**warned, drive: now})
                     self.app.raise_alert(Alert(
-                        MEDIUM, t("Disk dolmak üzere"), t("{0} sürücüsünde {1:.1f} GB boş yer kaldı.", drive, free / 1e9), facts=facts,
-                        comment=t("Bu bir saldırı işareti değil. Ama disk dolarsa Windows yavaşlar ve "
-                                  "güncellemeler kurulamaz.")))
+                        MEDIUM, t("Disk almost full"), t("{0} has {1:.1f} GB of free space left.", drive, free / 1e9), facts=facts,
+                        comment=t("This isn't a sign of an attack. But when the disk is full, Windows slows down and updates "
+                                  "can't install.")))
 
     def check_health(self) -> None:
         disks = self.health()
         bad = [d for d in disks if d["health"] in (1, 2)]  # 1 = warning, 2 = unhealthy; unknown doesn't count
-        self.app.state.set("disk_health", "sorunlu" if bad else "sağlıklı" if disks and all(
-            d["health"] == 0 for d in disks) else "bilinmiyor")
+        self.app.state.set("disk_health", "problem" if bad else "healthy" if disks and all(
+            d["health"] == 0 for d in disks) else "unknown")
         warned = self.app.state.data.get("bad_disks", {})
         for d in bad:
             if time.time() - warned.get(d["name"], 0) > 86400:
                 warned = {**warned, d["name"]: time.time()}
                 self.app.state.set("bad_disks", warned)
                 self.app.raise_alert(Alert(
-                    HIGH, t("Disk arızası belirtisi"), t("Windows '{0}' diskinin sağlıklı olmadığını bildiriyor.", d['name']),
-                    facts=[t("Disk: {0}", d['name']), t("Durum: {0}", d['status'])], comment=t(FAILURE_COMMENT)))
+                    HIGH, t("Possible disk failure"), t("Windows reports that the drive '{0}' is unhealthy.", d['name']),
+                    facts=[t("Drive: {0}", d['name']), t("Status: {0}", d['status'])], comment=t(FAILURE_COMMENT)))
 
 
-FAILURE_COMMENT = ("Bu bir saldırı değil, donanım sorunu olabilir. Disk aniden bozulabilir; önce önemli dosyalarını "
-                   "başka bir yere kopyala.")
+FAILURE_COMMENT = ("This isn't an attack; it may be a hardware problem. The drive could fail suddenly, so copy your important "
+                   "files somewhere else first.")
 
 
 def disk_event_handlers() -> dict:
@@ -338,10 +334,10 @@ def disk_event_handlers() -> dict:
             if not ev["provider"].lower().endswith(provider):
                 return None
             d = ev["data"]
-            dev = d.get("DriveName") or d.get("DeviceName") or d.get("Data") or t("bildirilmedi")
-            return Alert(sev, t("Disk arızası belirtisi"), t(what), key=f"disk-event-{provider}-{ev['id']}",
-                         facts=[t("Aygıt: {0}", dev), t("Kayıt: {0} {1}", ev['provider'], ev['id'])], comment=t(FAILURE_COMMENT))
+            dev = d.get("DriveName") or d.get("DeviceName") or d.get("Data") or t("not reported")
+            return Alert(sev, t("Possible disk failure"), t(what), key=f"disk-event-{provider}-{ev['id']}",
+                         facts=[t("Device: {0}", dev), t("Event: {0} {1}", ev['provider'], ev['id'])], comment=t(FAILURE_COMMENT))
         return h
-    return {7: handler("disk", HIGH, "Diskte bozuk bir alan bulundu."),
-            52: handler("disk", HIGH, "Disk yakında bozulabileceğini bildirdi."),
-            55: handler("ntfs", MEDIUM, "Bir sürücünün dosya sisteminde bozulma bulundu.")}
+    return {7: handler("disk", HIGH, "A bad block was found on the disk."),
+            52: handler("disk", HIGH, "The drive reported that it may fail soon."),
+            55: handler("ntfs", MEDIUM, "Corruption was found in a drive's file system.")}

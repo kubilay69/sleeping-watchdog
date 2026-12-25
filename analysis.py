@@ -133,38 +133,38 @@ def inspect(path: str) -> FileInfo:
 
 def file_facts(info: FileInfo) -> list[str]:
     if not info.path:
-        return [t("Program: Windows bildirmedi")]
+        return [t("Program: not reported by Windows")]
     if not info.exists:
-        return [t("Dosya: {0} (bulunamadı veya okunamıyor)", info.path)]
+        return [t("File: {0} (missing or unreadable)", info.path)]
     if info.signed:
-        sig = t("geçerli — {0}", info.signer)
+        sig = t("valid — {0}", info.signer)
     elif info.status == "NotSigned":
-        sig = t("yok")
+        sig = t("none")
     elif info.status == "HashMismatch":
-        sig = t("BOZUK — dosya imzalandıktan sonra değiştirilmiş")
+        sig = t("BROKEN — the file was changed after it was signed")
     elif info.status == "?":
-        sig = t("kontrol edilemedi")
+        sig = t("could not be checked")
     else:
-        sig = t("doğrulanamadı ({0})", info.status)
-    return [t("Dosya: {0}", info.path), t("İmza: {0}", sig),
-            t("Dosya tarihi: {0:%d.%m.%Y %H:%M}", datetime.fromtimestamp(info.modified))]
+        sig = t("could not be verified ({0})", info.status)
+    return [t("File: {0}", info.path), t("Signature: {0}", sig),
+            t("File date: {0:%Y-%m-%d %H:%M}", datetime.fromtimestamp(info.modified))]
 
 
 def file_comment(info: FileInfo) -> str:
     if not info.path or not info.exists:
-        return t("Programın dosyasına ulaşamadım, bu yüzden güvenli olup olmadığını söyleyemem.")
+        return t("I couldn't reach the program's file, so I can't tell whether it's safe.")
     if info.status == "HashMismatch":
-        return t("Ciddiye al: bu dosya imzalandıktan sonra değiştirilmiş. Normal programlarda bu olmaz.")
+        return t("Take this seriously: the file was changed after it was signed. That doesn't happen with normal programs.")
     if info.name.lower() in SCRIPT_HOSTS:
-        return (t("{0} başka komutları çalıştıran genel bir araç. Kendisi zararsız olsa da asıl önemli olan ona ne "
-                  "çalıştırttıkları; yukarıdaki komutu tanımıyorsan araştır.", info.name))
+        return (t("{0} is a general tool that runs other commands. The tool itself is harmless; what matters is what "
+                  "it was told to run. If you don't recognize the command above, look into it.", info.name))
     if info.signed:
-        return (t("Büyük olasılıkla normal: program {0} tarafından imzalanmış. İmza, programı kimin yaptığını "
-                  "gösterir; bu adı tanımıyorsan yine de araştır.", info.signer))
+        return (t("Most likely normal: the program is signed by {0}. A signature shows who made it; if you don't "
+                  "know that name, look into it anyway.", info.signer))
     if info.status == "?":
-        return t("Programın imzasını kontrol edemedim, bu yüzden güvenli olup olmadığını söyleyemem.")
+        return t("I couldn't check the program's signature, so I can't tell whether it's safe.")
     if info.user_writable:
-        return (t("Dikkat: program imzasız ve herhangi bir programın dosya bırakabileceği bir klasörde. Az önce "
-                  "sen kurmadıysan ciddiye al ve Defender ile tarat."))
-    return (t("Program imzasız. Küçük ve ücretsiz programlarda bu normal olabilir, ama kimin yaptığını "
-              "doğrulayamadım. Sen kurmadıysan araştır."))
+        return (t("Careful: the program is unsigned and sits in a folder where any program can drop files. If you didn't just "
+                  "install it, take it seriously and scan it with Defender."))
+    return (t("The program is unsigned. That can be normal for small, free programs, but I couldn't confirm who made it. If "
+              "you didn't install it, look into it."))

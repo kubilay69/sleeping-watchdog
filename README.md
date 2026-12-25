@@ -101,7 +101,7 @@ Sounds, night hours, limits, watchers, language, breed and name are all in one w
 
 ## Good to know
 
-- **It speaks English and Turkish.** You choose on first run and can switch any time in Settings. To add yours, translate [`lang_en.py`](lang_en.py), a single file of plain text.
+- **It speaks English and Turkish.** You choose on first run and can switch any time in Settings. To add yours, translate [`lang_tr.py`](lang_tr.py), a single file of plain text with English on the left.
 - **It is not an antivirus.** It is an extra pair of ears that works alongside Defender. It can miss things, and it can bark at harmless ones.
 - It polls every few seconds, so a very short-lived program may be gone before the dog can see who started it.
 
@@ -117,7 +117,7 @@ Plain Python, no driver and no background service. The code is small enough to r
 | `analysis.py` | Signature checks and the plain-language comments |
 | `programs.py` | New programs and Defender exclusions |
 | `card.py` | Security report card |
-| `i18n.py` · `lang_en.py` · `lang_cat.py` | Languages, and what cats say instead |
+| `i18n.py` · `lang_tr.py` · `lang_cat.py` | Languages, and what cats say instead |
 | `pause.py` · `audio.py` · `phone.py` · `settings.py` · `art.py` | Freeze and resume, sound, Telegram, settings, the pets themselves |
 
 Run the tests with:

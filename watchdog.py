@@ -102,7 +102,7 @@ DEFAULT_CONFIG = {
     "ignore_remote_ips": [],
     "sensitive_ports": {
         "21": "FTP", "22": "SSH", "23": "Telnet", "139": "NetBIOS",
-        "445": "SMB", "3389": "Uzak Masaüstü (RDP)", "5900": "VNC",
+        "445": "SMB", "3389": "Remote Desktop (RDP)", "5900": "VNC",
         "5985": "WinRM", "5986": "WinRM",
     },
 }
@@ -117,6 +117,9 @@ def log_error(where: str) -> None:
     with ERROR_LOG.open("a", encoding="utf-8") as f:
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{where}]\n{traceback.format_exc()}\n")
 
+# Turkish values that versions up to 1.6.2 saved in config.json and state.json.
+LEGACY = {"sağlıklı": "healthy", "sorunlu": "problem", "bilinmiyor": "unknown", "Uzak Masaüstü (RDP)": "Remote Desktop (RDP)"}
+
 
 def load_config() -> dict:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -128,9 +131,11 @@ def load_config() -> dict:
     except Exception:
         log_error("config")
         try:  # keep the broken file, so saving settings doesn't lose what the user wrote
-            CONFIG_FILE.with_suffix(".bozuk.json").write_bytes(CONFIG_FILE.read_bytes())
+            CONFIG_FILE.with_suffix(".broken.json").write_bytes(CONFIG_FILE.read_bytes())
         except OSError:
             pass
+    if isinstance(cfg["sensitive_ports"], dict):
+        cfg["sensitive_ports"] = {k: LEGACY.get(v, v) if isinstance(v, str) else v for k, v in cfg["sensitive_ports"].items()}
     # Bad hand-written values shouldn't stop the dog: invalid ones fall back to the default.
     for key in settings.FIELDS:
         try:
@@ -173,6 +178,8 @@ class State:
                 self.data.update(json.loads(STATE_FILE.read_text(encoding="utf-8")))
         except Exception:
             log_error("state-load")
+        if self.data.get("disk_health") in LEGACY:
+            self.data["disk_health"] = LEGACY[self.data["disk_health"]]
         self.first_run = not STATE_FILE.exists()
 
     def save(self) -> None:
@@ -190,92 +197,93 @@ class State:
 
 # Plain "what should I do" advice for each kind of alert (matched by the start of the title).
 ADVICE = [
-    ("Test alarmı", "Her şey çalışıyor. Yapman gereken bir şey yok."),
-    ("Uzak masaüstü oturumu açıldı", "Bunu sen yapmadıysan ciddi: hemen Wi-Fi'ı kapat, şifreni değiştir "
-     "ve Ayarlar > Sistem > Uzak Masaüstü'nden RDP'yi kapat."),
-    ("Uzaktan giriş denemesi", "Biri ağ üzerinden şifreni deniyor. Tek seferlikse önemsiz olabilir. "
-     "Tekrarlanıyorsa hangi ağda olduğuna bak (kafe, otel gibi ortak ağlar risklidir)."),
-    ("Art arda yanlış şifre", "Şifreyi sen yanlış girdiysen sorun yok. Girmediysen biri bilgisayarının "
-     "başında şifre deniyor olabilir."),
-    ("Ağ üzerinden oturum açıldı", "Biri ağdan bilgisayarındaki paylaşımlara bağlandı. Tanıdığın bir cihaz "
-     "(diğer bilgisayarın, NAS) değilse şifreni değiştir ve dosya paylaşımını kapat."),
-    ("Yeni kullanıcı hesabı", "Bu hesabı sen açmadıysan çok ciddi. Ayarlar > Hesaplar > Diğer kullanıcılar'a "
-     "bak ve hemen yardım al."),
-    ("Bir hesap yerel gruba", "Sen yapmadıysan ciddi: biri kendine yönetici yetkisi veriyor olabilir."),
-    ("Kullanıcı hesabı silindi", "Sen silmediysen Ayarlar > Hesaplar'dan kontrol et."),
-    ("Hesap kilitlendi", "Çok fazla yanlış şifre girildi. Sen değilsen biri şifre deniyor olabilir."),
-    ("Güvenlik günlüğü silindi", "Sen silmediysen çok ciddi: saldırganlar izlerini silmek için bunu yapar."),
-    ("Sistem günlüğü silindi", "Sen silmediysen çok ciddi: saldırganlar izlerini silmek için bunu yapar."),
-    ("Yeni Windows servisi", "Az önce bir program kurduysan veya güncellediysen normaldir. Adını tanımıyorsan "
-     "internette arat ya da bana sor."),
-    ("Defender gerçek zamanlı koruma", "Sen kapatmadıysan ciddi: Windows Güvenliği > Virüs ve tehdit "
-     "koruması'ndan tekrar aç."),
-    ("Defender casus", "Sen kapatmadıysan Windows Güvenliği'nden tekrar aç."),
-    ("Defender virüs taraması", "Sen kapatmadıysan Windows Güvenliği'nden tekrar aç."),
-    ("Defender ayarlarını değiştirme", "Bir program Defender'ı kapatmaya çalıştı ve engellendi. "
-     "Son zamanlarda ne kurduğuna bak."),
-    ("Defender", "Defender genelde tehdidi kendisi temizler. Ayrıntı için Windows Güvenliği > Virüs ve tehdit "
-     "koruması > Koruma geçmişi'ne bak."),
-    ("Saldırı yüzeyi", "Defender şüpheli bir hareketi engelledi. Genelde ek bir şey yapman gerekmez."),
-    ("Windows Güvenlik Duvarı kapalı", "Windows Güvenliği > Güvenlik duvarı ve ağ koruması'ndan tekrar aç."),
-    ("Uzak Masaüstü (RDP) açık", "Kullanmıyorsan Ayarlar > Sistem > Uzak Masaüstü'nden kapat."),
-    ("Dışarıdan bağlantı", "Bu bağlantıyı tanımıyorsan Wi-Fi'ı kapat ve yardım al."),
-    ("Yeni bir program dışarıya", "Oyunlar, Spotify, geliştirme araçları gibi programlar bunu yapar. "
-     "Programı tanıyorsan sorun yok."),
-    ("Açılış", "Yeni kurduğun bir programsa normaldir. Tanımıyorsan Görev Yöneticisi > Başlangıç "
-     "uygulamaları'ndan kapat."),
-    ("Yeni zamanlanmış görev", "Az önce bir program kurduysan veya güncellediysen normaldir. Tanımıyorsan Görev "
-     "Zamanlayıcı'yı açıp görevi devre dışı bırak ve araştır."),
-    ("Zamanlanmış görev değiştirildi", "Bir program güncellendiyse normaldir. Yeni komutu tanımıyorsan araştır."),
-    ("Fidye yazılımı tuzağı", "Klasöre sen dokunmadıysan acele et: Wi-Fi'ı kapat, takılı harici diskleri çıkar, "
-     "belgelerinin açılıp açılmadığına bak. Açılmıyorlarsa bilgisayarı kapat ve yardım al."),
-    ("USB takıldı", "Kendin taktıysan \"Bunu tanıyorum\"a bas, bir daha havlamam. Takmadıysan aygıtı çıkar."),
-    ("Ev ağına yeni cihaz", "Evdekilere yeni bir cihaz bağlayıp bağlamadıklarını sor."),
-    ("Yeni program kuruldu", "Tanıyorsan yapman gereken bir şey yok. Tanımıyorsan Ayarlar > Uygulamalar'dan kaldır."),
-    ("Defender'a istisna eklendi", "Sen eklemediysen ciddi: Windows Güvenliği > Virüs ve tehdit koruması > Ayarları yönet > "
-                                   "Dışlamalar'dan kaldır, sonra tam tarama yap."),
-    ("Köpek yeniden başlatıldı", "Bir kez olduysa önemli değil. Sık oluyorsa errors.log dosyasına bakmak gerekir."),
-    ("Belgelerin bozuluyor olabilir", "Acele et: Wi-Fi'ı kapat, harici diskleri çıkar, birkaç belgeni açmayı dene. "
-     "Açılmıyorlarsa bilgisayarı kapat ve yardım al."),
-    ("Kısa sürede çok belge değişti", "O sırada dosya taşıyor, siliyor veya eşitliyorsan sorun yok. Değilse yukarıdaki "
-     "klasörlerde birkaç dosyayı açıp sağlam olduklarına bak."),
-    ("Bir program diske çok yazıyor", "Programı tanıyorsan ve bir şey indiriyor ya da işliyorsa sorun yok."),
-    ("Disk hızla doldu", "Ayarlar > Sistem > Depolama'dan yeri neyin kapladığına bak."),
-    ("Disk dolmak üzere", "Ayarlar > Sistem > Depolama'dan gereksiz dosyaları temizle."),
-    ("Disk arızası belirtisi", "Önemli dosyalarını hemen yedekle, sonra diski kontrol ettir."),
-    ("Haftalık özet", "Aşağıda DİKKAT yazan bir satır yoksa yapman gereken bir şey yok."),
-    ("", "Tanımadığın bir şeyse bana sor."),
+    ("Test alarm", "Everything works. Nothing to do."),
+    ("Remote Desktop session opened", "If this wasn't you, it's serious: turn off Wi-Fi now, change your password, and turn off "
+                                      "Remote Desktop in Settings > System > Remote Desktop."),
+    ("Failed remote login attempt", "Someone is trying your password over the network. Once may mean nothing. If it keeps "
+                                    "happening, check which network you're on (shared ones like cafés and hotels are risky)."),
+    ("Repeated wrong passwords", "If you mistyped your password, all is well. If not, someone may be at your PC guessing it."),
+    ("Login over the network", "Someone connected to this PC's shared files over the network. If it isn't a device you "
+                               "know (another PC, a NAS), change your password and turn off file sharing."),
+    ("New user account", "If you didn't create this account, it's very serious. Check Settings > Accounts > Other users "
+                         "and get help right away."),
+    ("An account was added to a local group", "If this wasn't you, it's serious: someone may be giving themselves administrator rights."),
+    ("User account deleted", "If you didn't delete it, check Settings > Accounts."),
+    ("Account locked", "Too many wrong passwords were entered. If it wasn't you, someone may be guessing."),
+    ("Security log cleared", "If you didn't clear it, it's very serious: attackers do this to cover their tracks."),
+    ("System log cleared", "If you didn't clear it, it's very serious: attackers do this to cover their tracks."),
+    ("New Windows service", "Normal if you just installed or updated a program. If you don't recognize the name, look it up."),
+    ("Defender real-time protection", "If you didn't turn it off, it's serious: turn it back on in Windows Security > Virus & "
+                                      "threat protection."),
+    ("Defender spyware", "If you didn't turn it off, turn it back on in Windows Security."),
+    ("Defender virus scanning", "If you didn't turn it off, turn it back on in Windows Security."),
+    ("An attempt to change Defender settings", "Something tried to turn off Defender and was blocked. Think about what you installed "
+                                               "recently."),
+    ("Defender", "Defender usually cleans up by itself. For details, see Windows Security > Virus & threat protection > "
+                 "Protection history."),
+    ("An attack surface rule", "Defender blocked something suspicious. You usually don't need to do anything else."),
+    ("Windows Firewall is off", "Turn it back on in Windows Security > Firewall & network protection."),
+    ("Remote Desktop (RDP) is on", "If you don't use it, turn it off in Settings > System > Remote Desktop."),
+    ("Inbound connection", "If you don't recognize this connection, turn off Wi-Fi and get help."),
+    ("A new program opened a port", "Games, Spotify and developer tools do this. If you know the program, all is well."),
+    ("New startup program", "Normal for a program you just installed. If you don't recognize it, disable it in "
+                            "Task Manager > Startup apps."),
+    ("Startup program changed", "Normal for a program you just installed. If you don't recognize it, disable it "
+                                "in Task Manager > Startup apps."),
+    ("New scheduled task", "Normal if you just installed or updated a program. If you don't recognize it, open Task "
+                           "Scheduler, disable the task and look into it."),
+    ("Scheduled task changed", "Normal after a program update. If you don't recognize the new command, look into it."),
+    ("Something touched the ransomware trap", "If you didn't touch the folder, act fast: turn off Wi-Fi, unplug external drives, and check "
+                                              "that your documents still open. If they don't, shut down the PC and get help."),
+    ("USB plugged in", "If you plugged it in, click \"I know this one\" and I won't bark at it again. If you didn't, unplug it."),
+    ("New device on your home network", "Ask the people at home whether they connected a new device."),
+    ("New program installed", "If you know it, there's nothing to do. If you don't, remove it in Settings > Apps."),
+    ("Defender exclusion added", "If you didn't add it, it's serious: remove it in Windows Security > Virus & threat "
+                                 "protection > Manage settings > Exclusions, then run a full scan."),
+    ("The dog was restarted", "Once is nothing to worry about. If it happens often, check errors.log."),
+    ("Your documents may be getting scrambled", "Act fast: turn off Wi-Fi, unplug external drives, and try opening a few documents. If "
+                                                "they won't open, shut down the PC and get help."),
+    ("Many documents changed at once", "If you were moving, deleting or syncing files, all is well. If not, open a few files in "
+                                       "the folders above and check that they're intact."),
+    ("A program is writing a lot to disk", "If you know the program and it's downloading or processing something, all is well."),
+    ("Disk is filling up fast", "See what's using the space in Settings > System > Storage."),
+    ("Disk almost full", "Clean up files you don't need in Settings > System > Storage."),
+    ("Possible disk failure", "Back up your important files now, then have the drive checked."),
+    ("Weekly report", "Unless a line says ATTENTION, there's nothing to do."),
+    ("", "If you don't recognize it, look into it."),
 ]
 
 # Closing comment for alerts whose source can't be inspected.
 COMMENTS = [
-    ("Uzak masaüstü oturumu açıldı", "Biri şifreni bilerek giriş yaptı. Bu sen değilsen şifren ele geçmiş demektir."),
-    ("Uzaktan giriş denemesi", "Giriş başarısız oldu, yani içeri giremediler. Adres 192.168 veya 10 ile başlıyorsa "
-     "kaynak büyük olasılıkla kendi ağındaki bir cihazdır."),
-    ("Ağ üzerinden oturum açıldı", "Doğru şifreyle girilmiş. Evdeki başka bir bilgisayar veya NAS bunu sık yapar."),
-    ("Yeni kullanıcı hesabı", "Bazı programlar kurulurken kendi hesabını açar. Az önce bir şey kurmadıysan şüphelidir."),
-    ("Bir hesap yerel gruba", "Bazı kurulumlar bunu yapar (Köpük de günlükleri okuyabilmek için 'Event Log Readers' "
-     "grubunu kullanır). Yönetici grubuna ekleme ise çok daha ciddidir."),
-    ("Kullanıcı hesabı silindi", "Tek başına tehlikeli değil; önemli olan bunu senin bilerek yapmış olman."),
-    ("Hesap kilitlendi", "Windows art arda yanlış şifre yüzünden hesabı koruma amacıyla kilitledi."),
-    ("Güvenlik günlüğü silindi", "Bu kendiliğinden olmaz; birinin veya bir temizlik programının yapması gerekir."),
-    ("Sistem günlüğü silindi", "Bu kendiliğinden olmaz; birinin veya bir temizlik programının yapması gerekir."),
-    ("Defender gerçek zamanlı koruma", "Başka bir antivirüs kurduysan Defender kendini kapatır; bu normaldir. "
-     "Kurmadıysan bilgisayarın şu an korumasız olabilir."),
-    ("Defender ayarlarını değiştirme", "Koruma işini yaptı. Yine de bunu neyin denediğini bulmak gerekir."),
-    ("Defender tehdide müdahale etti", "Defender harekete geçti. Koruma geçmişinde sonucun başarılı olduğuna bak."),
-    ("Defender", "Windows bu olayı kaydetti; ayrıntısı ve son durumu Koruma geçmişi'nde görünür."),
-    ("Saldırı yüzeyi", "İşlem engellendi, yani büyük olasılıkla zarar vermedi."),
-    ("Windows Güvenlik Duvarı kapalı", "Windows kimin kapattığını buraya bildirmiyor. Bazı antivirüsler kendi duvarını "
-     "kullanmak için bunu kapatır."),
-    ("Uzak Masaüstü (RDP) açık", "Açık olması saldırı olduğu anlamına gelmez, ama kullanmıyorsan gereksiz bir kapıdır."),
+    ("Remote Desktop session opened", "Whoever logged in knew your password. If it wasn't you, your password has been stolen."),
+    ("Failed remote login attempt", "The login failed, so they didn't get in. If the address starts with 192.168 or 10, it's most "
+                                    "likely a device on your own network."),
+    ("Login over the network", "The correct password was used. Another PC or a NAS at home often does this."),
+    ("New user account", "Some programs create their own account during setup. If you didn't just install something, it's "
+                         "suspicious."),
+    ("An account was added to a local group", "Some installers do this (I use the 'Event Log Readers' group myself to read the logs). Being "
+                                              "added to the Administrators group is far more serious."),
+    ("User account deleted", "Not dangerous by itself; what matters is that you did it on purpose."),
+    ("Account locked", "Windows locked the account to protect it after repeated wrong passwords."),
+    ("Security log cleared", "This doesn't happen by itself; a person or a cleanup program has to do it."),
+    ("System log cleared", "This doesn't happen by itself; a person or a cleanup program has to do it."),
+    ("Defender real-time protection", "Defender turns itself off when you install another antivirus, which is normal. If you "
+                                      "didn't, your PC may be unprotected right now."),
+    ("An attempt to change Defender settings", "The protection did its job. It's still worth finding out what tried this."),
+    ("Defender acted on a threat", "Defender took action. Check in Protection history that it succeeded."),
+    ("Defender", "Windows recorded this event; Protection history shows the details and current status."),
+    ("An attack surface rule", "The action was blocked, so it most likely did no harm."),
+    ("Windows Firewall is off", "Windows doesn't say here who turned it off. Some antivirus programs do it to use their "
+                                "own firewall."),
+    ("Remote Desktop (RDP) is on", "Being on doesn't mean you're under attack, but if you don't use it, it's an unnecessary open "
+                                   "door."),
 ]
-PORT_OPENED_ADVICE = "Bilgisayar dışarıdan bağlantı kabul etmeye başladı. Sen açmadıysan araştır."
+PORT_OPENED_ADVICE = "This PC started accepting outside connections. If you didn't turn this on, look into it."
 
 
 def advice_for(title: str) -> str:
     title = i18n.source(title)
-    if title.endswith("portu açıldı"):
+    if title.endswith(" port opened"):
         return t(PORT_OPENED_ADVICE)
     return next(t(text) for prefix, text in ADVICE if title.startswith(prefix))
 
@@ -310,24 +318,24 @@ def proc_name(pid: int | None) -> str:
     try:
         return psutil.Process(pid).name()
     except Exception:
-        return t("bilinmeyen")
+        return t("unknown")
 
 
 def proc_facts(pid: int | None) -> tuple[list[str], str, "analysis.FileInfo | None"]:
     """Summary of a running program: (technical lines, comment, file info)."""
     if not pid or pid == 4:
-        return [t("Program: Windows çekirdeği (System)")], t("Bunu Windows'un kendisi yönetiyor."), None
+        return [t("Program: Windows kernel (System)")], t("Windows itself manages this."), None
     try:
         p = psutil.Process(pid)
         exe = p.exe()
         parents = " ← ".join(x.name() for x in p.parents()[:4])
     except Exception:
-        return [f"PID: {pid}", t("Programın ayrıntılarını okuyamadım.")], \
-            t("Program kapanmış veya erişime kapalı, bu yüzden güvenli olup olmadığını söyleyemem."), None
+        return [f"PID: {pid}", t("I couldn't read the program's details.")], \
+            t("The program has closed or can't be accessed, so I can't tell whether it's safe."), None
     info = analysis.inspect(exe)
     facts = [f"PID: {pid}"] + analysis.file_facts(info)
     if parents:
-        facts.append(t("Başlatan: {0}", parents))
+        facts.append(t("Started by: {0}", parents))
     return facts, analysis.file_comment(info), info
 
 
@@ -484,7 +492,7 @@ class EventLogWatcher:
         self.app = app
         self.channel = channel
         self.handlers = handlers
-        self.name = {"Security": "Güvenlik günlüğü", "System": "Sistem günlüğü"}.get(channel, "Defender günlüğü")
+        self.name = {"Security": "Security log", "System": "System log"}.get(channel, "Defender log")
         self.retry = 0
         self.open()
 
@@ -522,7 +530,7 @@ class EventLogWatcher:
             if not self.enabled:
                 if self.missing:
                     return
-                raise OSError(t("{0} okunamıyor: {1}", self.channel, self.error))
+                raise OSError(t("can't read {0}: {1}", self.channel, self.error))
         ids = " or ".join(f"EventID={i}" for i in self.handlers)
         q = f"*[System[({ids}) and EventRecordID>{self.last}]]"
         h = win32evtlog.EvtQuery(self.channel,
@@ -556,20 +564,20 @@ class EventLogWatcher:
 # --- Event interpreters ---------------------------------------------------
 
 LOCAL_LOGON_TYPES = {"2", "7", "11"}  # at the keyboard, lock screen, cached
-LOGON_TYPE_NAMES = {"2": "yerel", "3": "ağ", "7": "kilit açma", "8": "ağ (düz metin)",
-                    "10": "uzak masaüstü", "11": "önbellekli"}
+LOGON_TYPE_NAMES = {"2": "local", "3": "network", "7": "unlock", "8": "network (plain text)",
+                    "10": "remote desktop", "11": "cached"}
 
 
 FAIL_REASONS = {
-    "0xc000006a": "şifre yanlış", "0xc0000064": "böyle bir kullanıcı yok",
-    "0xc0000234": "hesap kilitli", "0xc0000072": "hesap devre dışı",
-    "0xc0000071": "şifrenin süresi dolmuş", "0xc0000224": "şifre değiştirilmeli",
-    "0xc000006f": "izin verilen saatlerin dışında", "0xc0000193": "hesabın süresi dolmuş",
+    "0xc000006a": "wrong password", "0xc0000064": "no such user",
+    "0xc0000234": "account locked", "0xc0000072": "account disabled",
+    "0xc0000071": "password expired", "0xc0000224": "password must be changed",
+    "0xc000006f": "outside allowed hours", "0xc0000193": "account expired",
 }
 BROWSERS = {"msedge.exe": "Microsoft Edge", "chrome.exe": "Google Chrome", "brave.exe": "Brave",
-            "msedgewebview2.exe": "Edge WebView2 (başka programların içindeki tarayıcı)"}
-WINDOWS_LOGON = {"svchost.exe": "Windows oturum açma ekranı/servisi", "logonui.exe": "Windows kilit ekranı",
-                 "winlogon.exe": "Windows oturum açma", "consent.exe": "Yönetici izni (UAC) penceresi"}
+            "msedgewebview2.exe": "Edge WebView2 (the browser inside other programs)"}
+WINDOWS_LOGON = {"svchost.exe": "Windows sign-in screen/service", "logonui.exe": "Windows lock screen",
+                 "winlogon.exe": "Windows sign-in", "consent.exe": "Administrator permission (UAC) prompt"}
 
 
 def event_time(ev: dict) -> float:
@@ -634,7 +642,7 @@ class FailedLogon:
     @property
     def label(self) -> str:
         if not self.path:
-            return t("program bildirilmedi")
+            return t("program not reported")
         nice = BROWSERS.get(self.exe) or (WINDOWS_LOGON.get(self.exe) if self.kind == "windows" else None)
         return f"{t(nice)} ({self.exe})" if nice else self.exe
 
@@ -658,52 +666,53 @@ def describe_fails(fails: list[FailedLogon]) -> tuple[list[str], str | None, str
         groups.setdefault(f.path.lower(), []).append(f)
     for g in sorted(groups.values(), key=len, reverse=True):
         last = g[-1]
-        facts.append(t("Kaynak: {0} — {1} deneme", last.label, len(g)))
+        facts.append(t("Source: {0} — {1} attempts", last.label, len(g)))
         if last.path:
             facts += analysis.file_facts(analysis.inspect(last.path)) if last.kind == "program" \
-                else [t("Dosya: {0}", last.path)]
+                else [t("File: {0}", last.path)]
         pids = list(dict.fromkeys(f.pid for f in g if f.pid))
         if pids:
-            more = t(" (ve {0} tane daha)", len(pids) - 5) if len(pids) > 5 else ""
+            more = t(" (and {0} more)", len(pids) - 5) if len(pids) > 5 else ""
             facts.append(f"PID: {', '.join(map(str, pids[-5:]))}{more}")
         live = next((f for f in reversed(g) if f.parents), None)
         if live:
-            facts.append(t("Başlatan: {0}", live.parents))
+            facts.append(t("Started by: {0}", live.parents))
         elif last.path:
-            facts.append(t("Başlatan: bulunamadı (program çoktan kapanmış)"))
+            facts.append(t("Started by: unknown (the program has already closed)"))
         if any(f.headless for f in g):
-            facts.append(t("Çalışma şekli: görünmez pencere (headless)"))
+            facts.append(t("Mode: invisible window (headless)"))
         reasons = dict.fromkeys(t(FAIL_REASONS.get(f.reason_code, f.reason_code)) for f in g)
         types = dict.fromkeys(t(LOGON_TYPE_NAMES.get(f.logon_type, f.logon_type)) for f in g)
-        facts.append(t("Sebep: {0} · Giriş türü: {1}", ', '.join(reasons), ', '.join(types)))
-    facts.append(t("Saatler: ") + ", ".join(f"{datetime.fromtimestamp(f.when):%H:%M:%S}" for f in fails[-5:]))
+        facts.append(t("Reason: {0} · Login type: {1}", ', '.join(reasons), ', '.join(types)))
+    facts.append(t("Times: ") + ", ".join(f"{datetime.fromtimestamp(f.when):%H:%M:%S}" for f in fails[-5:]))
 
     kinds = {f.kind for f in fails}
     last = fails[-1]
     if kinds == {"browser"}:
         name = t(BROWSERS[last.exe])
-        auto = t(" Tarayıcı görünmez pencereyle açılmış; bunu genelde bir betik veya otomasyon aracı yapar.") \
+        auto = t(" The browser was opened with an invisible window, which is usually done by a script or automation tool.") \
             if any(f.headless for f in fails) else ""
-        return facts, (t("Acil bir şey yok. Bu sırada bir betik, test ya da yapay zekâ aracı tarayıcı açıyorsa "
-                         "sebebi odur. Böyle bir şey çalıştırmadıysan tarayıcıyı neyin açtığını araştır.")), (
-            t("Büyük olasılıkla zararsız. Denemeleri klavyedeki biri değil, {0} yaptı. Bu tarayıcılar yeni bir "
-              "profille açılırken Windows şifren boş mu diye bakar; şifren olduğu için Windows bunu 'yanlış şifre' "
-              "diye kaydeder.{1}", name, auto))
+        return facts, (t("Nothing urgent. If a script, test or AI tool was opening browsers at the time, that's the cause. "
+                         "If you weren't running anything like that, find out what opened the browser.")), (
+            t("Most likely harmless. {0} made these attempts, not someone at the keyboard. When these browsers start "
+              "with a new profile, they check whether your Windows password is blank; since you have one, Windows records it as "
+              "a wrong password.{1}", name, auto))
     if kinds == {"windows"}:
         return facts, None, (
-            t("Denemeler Windows'un kendi giriş veya izin ekranından geldi; yani şifreyi büyük olasılıkla "
-              "bilgisayarın başındaki biri yazdı. Yukarıdaki saatlerde sen değilsen dikkate al."))
+            t("The attempts came from Windows' own sign-in or permission screen, so most likely someone at the PC typed them. "
+              "If it wasn't you at the times above, pay attention."))
     if kinds == {"unknown"}:
-        return facts, t("Kayıtlı ağ sürücülerini ve Kimlik Bilgileri Yöneticisi'ndeki eski şifreleri kontrol et."), (
-            t("Windows hangi programın denediğini bildirmedi. Deneme bu bilgisayarın içinden geldi; eski bir "
-              "şifreyi hatırlayan bir ağ sürücüsü veya program olabilir, ama kesin değil."))
+        return facts, t("Check your mapped network drives and old passwords in Credential Manager."), (
+            t("Windows didn't say which program tried. The attempt came from inside this PC; it may be a network drive or "
+              "program using an old password, but that's not certain."))
     if kinds == {"program"}:
         names = ", ".join(dict.fromkeys(f.exe for f in fails))
-        return facts, t("Bu programı tanımıyorsan ciddiye al: dosya yolunu kontrol et ve Defender ile tarat."), (
-            t("Şifreyi bir program denedi: {0}. Eski bir şifreyi kullanan normal bir program da olabilir, şifreni "
-              "tahmin etmeye çalışan zararlı bir program da.", names))
-    return facts, None, (t("Denemeler birden fazla kaynaktan geldi, bu yüzden hepsine birden zararsız denemez. "
-                           "Yukarıdaki kaynaklara tek tek bak."))
+        return facts, t("If you don't recognize this program, take it seriously: check where the file is and scan it with "
+                        "Defender."), (
+            t("A program tried the password: {0}. It could be a normal program using an old password, or a malicious "
+              "one trying to guess yours.", names))
+    return facts, None, (t("The attempts came from more than one source, so I can't call them all harmless. Check each source "
+                           "above."))
 
 
 class SecurityRules:
@@ -743,13 +752,13 @@ class SecurityRules:
                 sources = ", ".join(dict.fromkeys(f.label for f in fails))
                 if len({f.path.lower() for f in fails}) > 1:
                     trust_key = None  # one button can't trust several sources
-                return Alert(LOW if quiet else HIGH, t("Art arda yanlış şifre girişi"),
-                             t("Son 10 dakikada {0} başarısız giriş (kullanıcı: {1}). Kaynak: {2}.", len(fails), user, sources),
+                return Alert(LOW if quiet else HIGH, t("Repeated wrong passwords"),
+                             t("{0} failed logins in the last 10 minutes (user: {1}). Source: {2}.", len(fails), user, sources),
                              key="quiet-logon" if quiet else "local-bruteforce",
-                             trust_key=trust_key, trust_label=t("Yanlış şifre denemesi: {0}", fail.exe), facts=facts, advice=advice, comment=comment)
+                             trust_key=trust_key, trust_label=t("Wrong password attempts: {0}", fail.exe), facts=facts, advice=advice, comment=comment)
             return None
-        return Alert(HIGH, t("Uzaktan giriş denemesi başarısız"),
-                     t("{0} adresi '{1}' hesabıyla girmeyi denedi ({2}).", ip, user, t(LOGON_TYPE_NAMES.get(lt, lt))),
+        return Alert(HIGH, t("Failed remote login attempt"),
+                     t("{0} tried to log in as '{1}' ({2}).", ip, user, t(LOGON_TYPE_NAMES.get(lt, lt))),
                      key=f"fail-{ip}")
 
     def logon(self, ev):
@@ -758,32 +767,32 @@ class SecurityRules:
         if user.endswith("$"):
             return None
         if lt == "10":
-            return Alert(HIGH, t("Uzak masaüstü oturumu açıldı!"),
-                         t("'{0}' hesabıyla {1} adresinden RDP bağlantısı.", user, ip), key=f"rdp-{ip}-{user}")
+            return Alert(HIGH, t("Remote Desktop session opened!"),
+                         t("RDP connection as '{0}' from {1}.", user, ip), key=f"rdp-{ip}-{user}")
         if lt in ("3", "8") and self._remote_ip(ip):
-            return Alert(MEDIUM, t("Ağ üzerinden oturum açıldı"),
-                         t("'{0}' hesabıyla {1} adresinden ({2}) giriş.", user, ip, t(LOGON_TYPE_NAMES.get(lt, lt))),
+            return Alert(MEDIUM, t("Login over the network"),
+                         t("Login as '{0}' from {1} ({2}).", user, ip, t(LOGON_TYPE_NAMES.get(lt, lt))),
                          key=f"netlogon-{ip}-{user}", trust_key=f"netlogon:{ip}|{user.lower()}",
-                         trust_label=t("Ağdan giriş: {0}, {1}", user, ip),
-                         facts=[t("Bilgisayar adı: {0}", d.get('WorkstationName', t("bildirmedi"))), t("Adres: {0}", ip),
-                                t("Hesap: {0}", user)])
+                         trust_label=t("Network login: {0}, {1}", user, ip),
+                         facts=[t("Computer name: {0}", d.get('WorkstationName', t("not reported"))), t("Address: {0}", ip),
+                                t("Account: {0}", user)])
         return None
 
     def user_created(self, ev):
         d = ev["data"]
-        return Alert(HIGH, t("Yeni kullanıcı hesabı oluşturuldu"),
-                     t("Hesap: {0} — oluşturan: {1}", d.get('TargetUserName'), d.get('SubjectUserName')), facts=self._actor(d))
+        return Alert(HIGH, t("New user account created"),
+                     t("Account: {0} — created by: {1}", d.get('TargetUserName'), d.get('SubjectUserName')), facts=self._actor(d))
 
     def user_deleted(self, ev):
         d = ev["data"]
-        return Alert(MEDIUM, t("Kullanıcı hesabı silindi"),
-                     t("Hesap: {0} — silen: {1}", d.get('TargetUserName'), d.get('SubjectUserName')), facts=self._actor(d))
+        return Alert(MEDIUM, t("User account deleted"),
+                     t("Account: {0} — deleted by: {1}", d.get('TargetUserName'), d.get('SubjectUserName')), facts=self._actor(d))
 
     @staticmethod
     def _actor(d) -> list[str]:
-        who = d.get("SubjectUserName", t("bildirilmedi"))
-        note = t(" (Windows'un kendisi veya bir servis)") if who.endswith("$") else ""
-        return [t("İşlemi yapan: {0}\\{1}{2}", d.get('SubjectDomainName', '?'), who, note)]
+        who = d.get("SubjectUserName", t("not reported"))
+        note = t(" (Windows itself or a service)") if who.endswith("$") else ""
+        return [t("Done by: {0}\\{1}{2}", d.get('SubjectDomainName', '?'), who, note)]
 
     def group_add(self, ev):
         d = ev["data"]
@@ -793,15 +802,15 @@ class SecurityRules:
         group = d.get("TargetUserName", "?")
         sev = HIGH if group.lower() in ("administrators", "yöneticiler", "remote desktop users",
                                         "uzak masaüstü kullanıcıları") else MEDIUM
-        return Alert(sev, t("Bir hesap yerel gruba eklendi"), t("{0} → '{1}' grubu", member, group), facts=self._actor(d))
+        return Alert(sev, t("An account was added to a local group"), t("{0} → group '{1}'", member, group), facts=self._actor(d))
 
     def locked_out(self, ev):
-        return Alert(MEDIUM, t("Hesap kilitlendi"),
-                     t("'{0}' çok fazla yanlış şifre yüzünden kilitlendi.", ev['data'].get('TargetUserName')))
+        return Alert(MEDIUM, t("Account locked"),
+                     t("'{0}' was locked after too many wrong passwords.", ev['data'].get('TargetUserName')))
 
     def log_cleared(self, ev):
-        return Alert(HIGH, t("Güvenlik günlüğü silindi!"),
-                     t("Silen: {0}. Saldırganlar izlerini böyle siler.", ev['data'].get('SubjectUserName', '?')))
+        return Alert(HIGH, t("Security log cleared!"),
+                     t("Cleared by: {0}. Attackers do this to hide their tracks.", ev['data'].get('SubjectUserName', '?')))
 
 
 def system_handlers(state: "State") -> dict:
@@ -814,18 +823,18 @@ def system_handlers(state: "State") -> dict:
         key = re.sub(r"[\d.]+", "", name).strip().lower()  # ignore version numbers
         detail = f"{name}: {d.get('ImagePath', '?')}"
         info = analysis.inspect(analysis.exe_from_command(d.get("ImagePath", "")))
-        facts = analysis.file_facts(info) + [t("Çalıştığı hesap: {0}", d.get('AccountName', t("bildirilmedi"))),
-                                             t("Başlama şekli: {0}", d.get('StartType', '?'))]
+        facts = analysis.file_facts(info) + [t("Runs as: {0}", d.get('AccountName', t("not reported"))),
+                                             t("Start type: {0}", d.get('StartType', '?'))]
         comment = analysis.file_comment(info)
         if key in known:  # update of a service seen before
-            return Alert(LOW, t("Servis yeniden kuruldu (güncelleme)"), detail, facts=facts, comment=comment)
+            return Alert(LOW, t("Service reinstalled (update)"), detail, facts=facts, comment=comment)
         known.append(key)
         state.save()
-        return Alert(MEDIUM, t("Yeni Windows servisi kuruldu"), detail, facts=facts, comment=comment)
+        return Alert(MEDIUM, t("New Windows service installed"), detail, facts=facts, comment=comment)
 
     def cleared(ev):
         if "Eventlog" in ev["provider"]:
-            return Alert(HIGH, t("Sistem günlüğü silindi!"), t("Olay günlüklerinin silinmesi şüphelidir."))
+            return Alert(HIGH, t("System log cleared!"), t("Clearing event logs is suspicious."))
         return None
 
     return {7045: new_service, 104: cleared}
@@ -837,34 +846,34 @@ def defender_handlers() -> dict:
             d = ev["data"]
             name = d.get("Threat Name") or d.get("ThreatName") or "?"
             path = d.get("Path") or d.get("Process Name") or ""
-            labels = {"Severity Name": t("Önem"), "Category Name": t("Tür"), "Process Name": t("Program"), "Path": t("Yer"),
-                      "Detection User": t("Kullanıcı"), "Action Name": t("Yapılan işlem"), "Error Description": t("Sonuç")}
-            facts = [t("Tehdit: {0}", name)] + [f"{v}: {d[k][:300]}" for k, v in labels.items() if d.get(k)]
+            labels = {"Severity Name": t("Severity"), "Category Name": t("Type"), "Process Name": t("Program"), "Path": t("Location"),
+                      "Detection User": t("User"), "Action Name": t("Action taken"), "Error Description": t("Result")}
+            facts = [t("Threat: {0}", name)] + [f"{v}: {d[k][:300]}" for k, v in labels.items() if d.get(k)]
             if not path.lower().startswith("cmdline:"):
                 return Alert(sev, t(title), f"{name} {path[:300]}".strip(), facts=facts)
             # A command line can be thousands of characters long and contain private data; keep it out of the title and the phone.
-            comment = (t("Defender bir dosya değil, çalıştırılmak istenen bir komutu şüpheli buldu. Bunu tehdidin "
-                         "adına değil, komutu neyin çalıştırdığına bakarak değerlendir."))
+            comment = (t("Defender flagged a command that was about to run, not a file. Judge it by what ran the command, not "
+                         "by the threat's name."))
             if "__CLAUDE_CC_" in path or "\\.claude\\" in path or "/.claude/" in path:
-                comment += (t(" Komutta Claude Code izi var: o sırada Claude ile çalışıyorsan yanlış alarm "
-                              "olabilir. Çalışmıyorsan ciddiye al."))
-            return Alert(sev, t(title), t("{0} — bir komut satırında", name), facts=facts, comment=comment)
+                comment += (t(" The command has traces of Claude Code: if you were working with Claude at the time, it may be "
+                              "a false alarm. If not, take it seriously."))
+            return Alert(sev, t(title), t("{0} — in a command line", name), facts=facts, comment=comment)
         return h
 
     def simple(title, sev, detail=""):
         return lambda ev: Alert(sev, t(title), t(detail))
 
     return {
-        1006: threat("Defender zararlı yazılım buldu", HIGH),
-        1015: threat("Defender şüpheli davranış tespit etti", HIGH),
-        1116: threat("Defender tehdit tespit etti", HIGH),
-        1117: threat("Defender tehdide müdahale etti", MEDIUM),
-        1121: threat("Saldırı yüzeyi kuralı bir işlemi engelledi", MEDIUM),
-        5001: simple("Defender gerçek zamanlı koruma KAPATILDI", HIGH),
-        5010: simple("Defender casus yazılım taraması kapatıldı", HIGH),
-        5012: simple("Defender virüs taraması kapatıldı", HIGH),
-        5013: simple("Defender ayarlarını değiştirme girişimi engellendi", HIGH,
-                     "Tamper Protection bir değişikliği engelledi."),
+        1006: threat("Defender found malware", HIGH),
+        1015: threat("Defender detected suspicious behaviour", HIGH),
+        1116: threat("Defender detected a threat", HIGH),
+        1117: threat("Defender acted on a threat", MEDIUM),
+        1121: threat("An attack surface rule blocked an action", MEDIUM),
+        5001: simple("Defender real-time protection was TURNED OFF", HIGH),
+        5010: simple("Defender spyware scanning was turned off", HIGH),
+        5012: simple("Defender virus scanning was turned off", HIGH),
+        5013: simple("An attempt to change Defender settings was blocked", HIGH,
+                     "Tamper Protection blocked a change."),
     }
 
 
@@ -881,7 +890,7 @@ def _private_ip(ip: str) -> bool:
 
 
 class NetworkWatcher:
-    name = "Ağ bağlantıları"
+    name = "Network connections"
 
     def __init__(self, app: "Watchdog"):
         self.app = app
@@ -910,8 +919,8 @@ class NetworkWatcher:
                     if not self.learning:
                         facts, comment, _ = proc_facts(c.pid)
                         self.app.raise_alert(Alert(
-                            MEDIUM, t("Yeni bir program dışarıya port açtı"),
-                            t("{0} (PID {1}) {2} numaralı portu dinlemeye başladı.", name, c.pid, lport),
+                            MEDIUM, t("A new program opened a port"),
+                            t("{0} (PID {1}) started listening on port {2}.", name, c.pid, lport),
                             facts=facts, comment=comment))
             elif c.status == psutil.CONN_ESTABLISHED and c.raddr and lport in ports:
                 rip = c.raddr.ip
@@ -921,12 +930,13 @@ class NetworkWatcher:
                     if self.app.cooling(key):
                         continue
                     facts, comment, _ = proc_facts(c.pid)
-                    local = t(" Adres kendi ağından.") if _private_ip(rip) else t(" Adres internetten geliyor; bu daha ciddi.")
+                    local = t(" The address is on your own network.") if _private_ip(rip) else t(" The address is on the internet, which is "
+                                                                                                 "more serious.")
                     self.app.raise_alert(Alert(
-                        HIGH, t("Dışarıdan bağlantı: {0}", t(ports[lport])),
-                        t("{0} adresi bilgisayarının {1} portuna bağlandı ({2}).", rip, lport, proc_name(c.pid)),
-                        key=key, facts=[t("Bağlanan: {0}:{1}", rip, c.raddr.port)] + facts, comment=comment + local,
-                        trust_key=f"inbound:{rip}|{lport}", trust_label=t("{0} bağlantısı: {1}", t(ports[lport]), rip)))
+                        HIGH, t("Inbound connection: {0}", t(ports[lport])),
+                        t("{0} connected to port {1} on this PC ({2}).", rip, lport, proc_name(c.pid)),
+                        key=key, facts=[t("Connected from: {0}:{1}", rip, c.raddr.port)] + facts, comment=comment + local,
+                        trust_key=f"inbound:{rip}|{lport}", trust_label=t("{0} connection: {1}", t(ports[lport]), rip)))
 
         if self.sensitive_baseline is None:
             self.sensitive_baseline = sensitive_now
@@ -936,9 +946,9 @@ class NetworkWatcher:
                             and not is_loopback(c.laddr.ip)), None)
                 facts, comment, _ = proc_facts(pid)
                 if p == 139:
-                    comment += t(" Windows, yeni bir ağa bağlanınca bu portu kendiliğinden açar.")
-                self.app.raise_alert(Alert(HIGH, t("{0} portu açıldı", t(ports[p])),
-                                           t("Bilgisayar artık {0} portundan bağlantı kabul ediyor.", p),
+                    comment += t(" Windows opens this port by itself when you join a new network.")
+                self.app.raise_alert(Alert(HIGH, t("{0} port opened", t(ports[p])),
+                                           t("This PC now accepts connections on port {0}.", p),
                                            facts=facts, comment=comment))
             self.sensitive_baseline = sensitive_now
 
@@ -964,7 +974,8 @@ STARTUP_DIRS = [
     Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup",
     Path(os.environ.get("PROGRAMDATA", "")) / r"Microsoft\Windows\Start Menu\Programs\Startup",
 ]
-FW_PROFILES = {"DomainProfile": "Etki alanı", "StandardProfile": "Özel", "PublicProfile": "Ortak"}
+STARTUP_KEY = "Startup folder"  # saved in state.json, not shown; changing it would re-report every startup file
+FW_PROFILES = {"DomainProfile": "Domain", "StandardProfile": "Private", "PublicProfile": "Public"}
 
 
 def reg_values(hive, path) -> dict[str, str]:
@@ -993,7 +1004,7 @@ def reg_dword(hive, path, name):
 
 
 class SystemConfigWatcher:
-    name = "Sistem ayarları"
+    name = "System settings"
 
     def __init__(self, app: "Watchdog"):
         self.app = app
@@ -1006,13 +1017,13 @@ class SystemConfigWatcher:
         name = k.split("\\")[-1]
         info = analysis.inspect(v if os.path.isfile(v) else analysis.exe_from_command(v))
         if info.name.lower().endswith(".lnk"):
-            comment = t("Bu bir kısayol; hangi programı açtığını görmek için sağ tıklayıp Özellikler'e bak.")
+            comment = t("This is a shortcut; right-click it and choose Properties to see which program it opens.")
         else:
             comment = analysis.file_comment(info)
         ident = info.identity
-        return Alert(MEDIUM, title, f"{name}: {v}", facts=[t("Yer: {0}", k.replace("Başlangıç klasörü", t("Başlangıç klasörü")))] + analysis.file_facts(info), comment=comment,
+        return Alert(MEDIUM, title, f"{name}: {v}", facts=[t("Location: {0}", k.replace(STARTUP_KEY, t("Startup folder")))] + analysis.file_facts(info), comment=comment,
                      trust_key=f"autorun:{guards.normalize(k)}|{guards.normalize(v)}|{ident}" if ident else None,
-                     trust_label=t("Açılış programı: {0}", name))
+                     trust_label=t("Startup program: {0}", name))
 
     def current_autoruns(self) -> dict[str, str]:
         cur = {}
@@ -1023,7 +1034,7 @@ class SystemConfigWatcher:
             try:
                 for f in d.iterdir():
                     if f.name.lower() != "desktop.ini":
-                        cur[f"Başlangıç klasörü\\{f.name}"] = str(f)
+                        cur[f"{STARTUP_KEY}\\{f.name}"] = str(f)
             except OSError:
                 pass
         return cur
@@ -1036,16 +1047,16 @@ class SystemConfigWatcher:
             old = self.fw.get(prof)
             if v == 0 and (old == 1 or (self.first and old is None)):
                 self.app.raise_alert(Alert(HIGH if not self.first else MEDIUM,
-                                           t("Windows Güvenlik Duvarı kapalı ({0} ağ)", t(label)),
-                                           t("Güvenlik duvarı bu ağ profili için devre dışı.")))
+                                           t("Windows Firewall is off ({0} network)", t(label)),
+                                           t("The firewall is disabled for this network profile.")))
             self.fw[prof] = v
 
         # Remote Desktop
         deny = reg_dword(HKLM, r"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections")
         if deny == 0 and (self.rdp_deny == 1 or self.first):
             self.app.raise_alert(Alert(HIGH if not self.first else MEDIUM,
-                                       t("Uzak Masaüstü (RDP) açık"),
-                                       t("Bu bilgisayara uzaktan bağlanılabilir. Kullanmıyorsan kapatman önerilir.")))
+                                       t("Remote Desktop (RDP) is on"),
+                                       t("This PC accepts remote connections. If you don't use this, it's best to turn it off.")))
         self.rdp_deny = deny
 
         # Startup programs
@@ -1055,9 +1066,9 @@ class SystemConfigWatcher:
         for k, v in cur.items():
             if k not in known:
                 if not learning:
-                    self.app.raise_alert(self.autorun_alert(t("Açılışa yeni program eklendi"), k, v))
+                    self.app.raise_alert(self.autorun_alert(t("New startup program added"), k, v))
             elif known[k] != v and not learning:
-                self.app.raise_alert(self.autorun_alert(t("Açılış programı değiştirildi"), k, v))
+                self.app.raise_alert(self.autorun_alert(t("Startup program changed"), k, v))
         if cur != known:
             self.app.state.data["known_autoruns"] = cur
             self.app.state.save()
@@ -1102,7 +1113,7 @@ class AlertWindow:
         root = self.root = tk.Tk()
         root.withdraw()
         self.settings = None
-        root.title(t("{0} — Uyarılar", self.dog))
+        root.title(t("{0} — Alerts", self.dog))
         root.geometry(f"{int(root.winfo_fpixels('6.8i'))}x{int(root.winfo_fpixels('6i'))}")
         root.minsize(420, 300)
         try:
@@ -1139,14 +1150,14 @@ class AlertWindow:
         bar = tk.Frame(root, pady=10)
         bar.pack(side="bottom", fill="x", padx=10)
         body.pack(fill="both", expand=True, padx=10)
-        self.ok_button = tk.Button(bar, text=t("  Tamam, gördüm — {0} uyusun  ", self.dog), font=("Segoe UI", 10, "bold"),
+        self.ok_button = tk.Button(bar, text=t("  Got it — let {0} sleep  ", self.dog), font=("Segoe UI", 10, "bold"),
                                    command=self._ok)
         self.ok_button.pack(side="right")
-        self.settings_button = tk.Button(bar, text=t("Ayarlar"), command=self._settings_window)
+        self.settings_button = tk.Button(bar, text=t("Settings"), command=self._settings_window)
         self.settings_button.pack(side="left", padx=(0, 6))
-        self.log_button = tk.Button(bar, text=t("Günlük dosyasını aç"), command=self.app.open_log)
+        self.log_button = tk.Button(bar, text=t("Open log file"), command=self.app.open_log)
         self.log_button.pack(side="left", padx=(0, 6))
-        self.card_button = tk.Button(bar, text=t("Güvenlik karnesi"), command=self._card_window)
+        self.card_button = tk.Button(bar, text=t("Security report card"), command=self._card_window)
         self.card_button.pack(side="left")
 
         root.after(200, self._pump)
@@ -1175,13 +1186,13 @@ class AlertWindow:
                 elif c == "welcome":
                     self._welcome_window()
                 elif c == "renamed":
-                    self.root.title(t("{0} — Uyarılar", self.dog))
-                    self.log_button.config(text=t("Günlük dosyasını aç"))
-                    self.settings_button.config(text=t("Ayarlar"))
-                    self.card_button.config(text=t("Güvenlik karnesi"))
+                    self.root.title(t("{0} — Alerts", self.dog))
+                    self.log_button.config(text=t("Open log file"))
+                    self.settings_button.config(text=t("Settings"))
+                    self.card_button.config(text=t("Security report card"))
                     self._icon = self.pet_photo(self.root, self.app.cfg["breed"], 64)
                     self.root.iconphoto(True, self._icon)
-                    self.ok_button.config(text=t("  Tamam, gördüm — {0} uyusun  ", self.dog))
+                    self.ok_button.config(text=t("  Got it — let {0} sleep  ", self.dog))
                     self._fill()
                 elif c == "phone":
                     self._phone_window()
@@ -1197,49 +1208,49 @@ class AlertWindow:
         items = list(self.app.history)[::-1]
         unseen = sum(1 for a in items if not a.seen)
         if unseen:
-            self.header.config(text=t("{0}: {1} yeni uyarı var, aşağıda", self.dog, unseen),
+            self.header.config(text=t("{0}: {1} new alert(s) below", self.dog, unseen),
                                fg="white", bg=SEV_COLOR[HIGH])
         else:
-            self.header.config(text=t("Her şey sakin. {0} uyuyor.", self.dog), fg="#222222", bg="#e6f0e6")
+            self.header.config(text=t("All quiet. {0} is asleep.", self.dog), fg="#222222", bg="#e6f0e6")
         box.config(state="normal")
         box.delete("1.0", "end")
         if not items:
-            box.insert("end", t("Henüz hiç uyarı yok.\n{0} mışıl mışıl uyuyor.", self.dog), "empty")
+            box.insert("end", t("No alerts yet.\n{0} is fast asleep.", self.dog), "empty")
         for item in self.app.paused_groups():
             names = ", ".join(dict.fromkeys(x[2] for x in item))
-            box.insert("end", t("⏸ Duraklatıldı: {0} (PID {1})   ", names, item[0][0]), ("title",))
+            box.insert("end", t("⏸ Paused: {0} (PID {1})   ", names, item[0][0]), ("title",))
             box.window_create("end", window=self.tk.Button(
-                box, text=t("Devam ettir"), font=("Segoe UI", 9), cursor="hand2",
+                box, text=t("Resume"), font=("Segoe UI", 9), cursor="hand2",
                 command=lambda i=item: self._act(self.app.resume_process, i)))
             box.insert("end", "\n\n")
         for a in items:
             extra = () if not a.seen else ("old",)
             box.insert("end", f"● {sev_name(a.severity)}  ", (f"sev{a.severity}",))
-            box.insert("end", t("{0:%d.%m.%Y %H:%M:%S}", a.when) + ("" if a.seen else t("   (yeni)")) + "\n", ("time",))
+            box.insert("end", t("{0:%Y-%m-%d %H:%M:%S}", a.when) + ("" if a.seen else t("   (new)")) + "\n", ("time",))
             box.insert("end", a.title + "\n", ("title",) + extra)
             if a.detail:
                 box.insert("end", a.detail + "\n", ("detail",) + extra)
             for line in a.facts:
                 box.insert("end", line + "\n", ("fact",) + extra)
-            box.insert("end", t("Ne yapmalıyım? ") + (a.advice or advice_for(a.title)) + "\n", ("advice",) + extra)
+            box.insert("end", t("What should I do? ") + (a.advice or advice_for(a.title)) + "\n", ("advice",) + extra)
             if a.comment:
-                box.insert("end", t("Yorum: ") + a.comment + "\n", ("comment",) + extra)
+                box.insert("end", t("In short: ") + a.comment + "\n", ("comment",) + extra)
             paused = {(x[0], x[1]) for g in self.app.paused_groups() for x in g}
             for pid, created, name in a.suspects:
                 if (pid, created) in paused or not psutil.pid_exists(pid):
                     continue
                 box.insert("end", "   ")
                 box.window_create("end", window=self.tk.Button(
-                    box, text=t("Duraklat: {0} (PID {1})", name, pid), font=("Segoe UI", 9), cursor="hand2",
+                    box, text=t("Pause: {0} (PID {1})", name, pid), font=("Segoe UI", 9), cursor="hand2",
                     command=lambda p=pid, c=created: self._act(self.app.pause_process, p, c)))
                 box.insert("end", "\n")
             if a.trust_key:
                 if self.app.is_trusted(a.trust_key):
-                    box.insert("end", t("✓ Tanıdık: bunun için artık havlamam.\n"), ("fact",))
+                    box.insert("end", t("✓ Known: I won't bark at this any more.\n"), ("fact",))
                 else:
                     box.insert("end", "   ")
                     box.window_create("end", window=self.tk.Button(
-                        box, text=t("Bunu tanıyorum"), font=("Segoe UI", 9), cursor="hand2",
+                        box, text=t("I know this one"), font=("Segoe UI", 9), cursor="hand2",
                         command=lambda a=a: (self.app.trust(a.trust_key, a.trust_label), self._fill())))
                     box.insert("end", "\n")
             box.insert("end", "\n", ("sep",))
@@ -1268,7 +1279,7 @@ class AlertWindow:
 
     def _welcome_window(self) -> None:
         """First run: choose language, pet, breed and name."""
-        tk, w = self.tk, self._dialog(t("Hoş geldin"))
+        tk, w = self.tk, self._dialog(t("Welcome"))
         from tkinter import ttk
         w.resizable(False, False)
         choice = {"language": i18n.language(), "breed": self.app.cfg["breed"], "name": ""}
@@ -1286,7 +1297,7 @@ class AlertWindow:
             try:
                 self.app.adopt(clean["dog_name"], choice["breed"], choice["language"])
             except OSError as e:
-                w.msg.config(text=t("Kaydedemedim: {0}", e.strerror))
+                w.msg.config(text=t("Couldn't save: {0}", e.strerror))
                 return
             w.destroy()
 
@@ -1302,7 +1313,7 @@ class AlertWindow:
             if body:
                 body.destroy()
             kind, font = art.kind(choice["breed"]), ("Segoe UI", 10)
-            w.title(t("Yeni köpeğin geldi!"))
+            w.title(t("Your new dog is here!"))
             body = tk.Frame(w)
             body.pack(padx=30, pady=(10, 16))
             row = tk.Frame(body)
@@ -1312,12 +1323,12 @@ class AlertWindow:
                           command=lambda c=code: change("language", c)).pack(side="left", padx=2)
             w.photo = self.pet_photo(w, choice["breed"], 128)
             tk.Label(body, image=w.photo).pack(pady=(4, 6))
-            tk.Label(body, text=t("Merhaba! Bilgisayarının yeni bekçi köpeğiyim."), font=("Segoe UI", 13, "bold")).pack()
-            tk.Label(body, text=t("Görev çubuğunda uyurum, şüpheli bir şey olursa havlarım.\nBana ne isim verirsin? Kendi "
-                                  "köpeğinin adı da olur."), font=font).pack(pady=8)
+            tk.Label(body, text=t("Hi! I'm your PC's new watchdog."), font=("Segoe UI", 13, "bold")).pack()
+            tk.Label(body, text=t("I nap in the tray and bark when something looks wrong.\nWhat will you call me? "
+                                  "Your own dog's name is perfect."), font=font).pack(pady=8)
             row = tk.Frame(body)
             row.pack(pady=(0, 8))
-            for k, label in (("dog", t("🐶 Köpek")), ("cat", t("🐱 Kedi"))):
+            for k, label in (("dog", t("🐶 Dog")), ("cat", t("🐱 Cat"))):
                 tk.Button(row, text=label, font=("Segoe UI", 11), width=9, relief="sunken" if k == kind else "raised",
                           command=lambda k=k: change("breed", next(iter(names(k))))).pack(side="left", padx=3)
             breeds = names(kind)
@@ -1331,7 +1342,7 @@ class AlertWindow:
             w.entry.bind("<Return>", lambda _: finish(w.entry.get()))
             w.msg = tk.Label(body, font=("Segoe UI", 9), fg="#d93025")
             w.msg.pack()
-            tk.Button(body, text=t("  Nöbete başla  "), font=("Segoe UI", 11, "bold"),
+            tk.Button(body, text=t("  Start guarding  "), font=("Segoe UI", 11, "bold"),
                       command=lambda: finish(w.entry.get())).pack()
             w.entry.focus_set()
         draw()
@@ -1341,17 +1352,17 @@ class AlertWindow:
 
     def _card_window(self) -> None:
         """Security report card; the data is collected in the background."""
-        tk, w = self.tk, self._dialog(t("Güvenlik karnesi"))
+        tk, w = self.tk, self._dialog(t("Security report card"))
         w.resizable(False, False)
         body = tk.Frame(w, padx=20, pady=14)
         body.pack()
-        wait = tk.Label(body, text=t("Korumalara bakıyorum…"), font=("Segoe UI", 11), padx=80, pady=40)
+        wait = tk.Label(body, text=t("Checking your protection…"), font=("Segoe UI", 11), padx=80, pady=40)
         wait.pack()
         result: queue.Queue = queue.Queue()
 
         def work() -> None:
             try:
-                result.put(card.grade(card.collect(self.app.state.data.get("disk_health", "bilinmiyor"))))
+                result.put(card.grade(card.collect(self.app.state.data.get("disk_health", "unknown"))))
             except Exception:
                 log_error("card")
                 result.put((None, []))
@@ -1386,7 +1397,7 @@ class AlertWindow:
             mark, col = ("✗", "#d93025") if i.ok is False else ("✓", "#1e8e3e") if i.ok else ("–", "#888888")
             tk.Label(row, text=mark, fg=col, font=("Segoe UI", 12, "bold"), width=2).pack(side="left", anchor="n")
             if i.link and i.ok is False:
-                tk.Button(row, text=t("Ayarı aç"), font=("Segoe UI", 9), cursor="hand2",
+                tk.Button(row, text=t("Open setting"), font=("Segoe UI", 9), cursor="hand2",
                           command=lambda u=i.link: self._open_setting(u)).pack(side="right", anchor="n", padx=(12, 0))
             text = tk.Frame(row)
             text.pack(side="left", fill="x")
@@ -1394,7 +1405,7 @@ class AlertWindow:
                      justify="left").pack(anchor="w")
             if i.fix:
                 tk.Label(text, text=i.fix, font=("Segoe UI", 9), fg="#555555", wraplength=440, justify="left").pack(anchor="w")
-        tk.Label(body, text=t("Yalnızca bakar, hiçbir ayarı değiştirmem. Yüksek puan saldırı olmayacağı anlamına gelmez."),
+        tk.Label(body, text=t("I only look and never change your settings. A high score doesn't mean you can't be attacked."),
                  font=("Segoe UI", 9), fg="#777777", wraplength=540, justify="left").pack(anchor="w", pady=(14, 0))
 
     @staticmethod
@@ -1412,8 +1423,8 @@ class AlertWindow:
             self.settings = settings.SettingsWindow(self)
 
     def _trusted_window(self) -> None:
-        tk, w = self.tk, self._dialog(t("Tanıdıklar"))
-        tk.Label(w, text=t("Bunlar için havlamam, sadece günlüğe yazarım."), font=("Segoe UI", 10), padx=12,
+        tk, w = self.tk, self._dialog(t("Known things"))
+        tk.Label(w, text=t("I don't bark at these, I only log them."), font=("Segoe UI", 10), padx=12,
                  pady=8).pack(anchor="w")
         box = tk.Listbox(w, font=("Segoe UI", 10), width=80, height=14)
         box.pack(fill="both", expand=True, padx=12)
@@ -1431,24 +1442,24 @@ class AlertWindow:
             fill()
             self._fill()
         fill()
-        tk.Button(w, text=t("Seçileni listeden çıkar (yeniden havla)"), command=remove).pack(pady=10)
+        tk.Button(w, text=t("Remove selected (bark again)"), command=remove).pack(pady=10)
 
     def _phone_window(self) -> None:
-        tk, w, ph = self.tk, self._dialog(t("Telefona bildirim")), self.app.phone
+        tk, w, ph = self.tk, self._dialog(t("Phone notifications")), self.app.phone
         out: queue.Queue = queue.Queue()
         msg = tk.Label(w, font=("Segoe UI", 10), justify="left", wraplength=560, padx=14, pady=10)
         msg.pack(anchor="w")
         if ph.on:
-            msg.config(text=t("Açık. YÜKSEK uyarılar Telegram ile şu kişiye gidiyor: {0}", ph.cfg['who']))
-            tk.Button(w, text=t("Bağlantıyı kes"), command=lambda: (ph.disconnect(), self.app.icon.update_menu(),
+            msg.config(text=t("On. HIGH alerts are sent by Telegram to: {0}", ph.cfg['who']))
+            tk.Button(w, text=t("Disconnect"), command=lambda: (ph.disconnect(), self.app.icon.update_menu(),
                                                                  w.destroy())).pack(pady=10)
             return
         msg.config(text=(
-            t("Bu bilgisayardaki YÜKSEK uyarılar Telegram ile telefonuna gelir.\n\n1. Telegram'da @BotFather'a "
-              "/newbot yaz ve bir bot oluştur.\n2. Verdiği bot anahtarını aşağıya yapıştır ve Bağlan'a "
-              "bas.\n\nGönderilenler: bilgisayarın adı, uyarının başlığı, kısa açıklaması ve yorumu. Bunların içinde "
-              "kullanıcı adı, program adı veya IP adresi olabilir ve Telegram'ın sunucularından geçer.\nBu "
-              "bilgisayarı başkası kullanıyorsa ona haber ver. Ayarın açık olduğu sağ tık menüsünde görünür.")))
+            t("HIGH alerts from this PC are sent to your phone by Telegram.\n\n1. In Telegram, send /newbot to @BotFather and "
+              "create a bot.\n2. Paste the bot token it gives you below and click Connect.\n\nWhat is sent: the PC's name and "
+              "the alert's title, short description and comment. These may contain a user name, program name or IP address, and "
+              "they pass through Telegram's servers.\nIf someone else uses this PC, let them know. The right-click menu shows "
+              "that this is on.")))
         entry = tk.Entry(w, width=60, show="•", font=("Segoe UI", 10))
         entry.pack(padx=14, pady=4)
         closed = threading.Event()
@@ -1457,14 +1468,14 @@ class AlertWindow:
         def work(token):
             try:
                 who = ph.pair(token, lambda bot, code: out.put(
-                    ("code", t("Telegram'da @{0} botunu aç, Başlat'a bas ve şu kodu gönder:\n\n{1}\n\nBekliyorum…", bot, code))),
+                    ("code", t("In Telegram, open @{0}, press Start and send this code:\n\n{1}\n\nWaiting…", bot, code))),
                     closed.is_set)
-                out.put(("done", t("Bağlandı: {0}. Deneme mesajı gönderildi.", who)))
+                out.put(("done", t("Connected: {0}. A test message was sent.", who)))
             except phone.PhoneError as e:
                 out.put(("error", str(e)))
             except Exception:
                 log_error("telegram-pair")
-                out.put(("error", t("Beklenmeyen bir hata oldu; errors.log dosyasına yazdım.")))
+                out.put(("error", t("Something unexpected went wrong; I wrote it to errors.log.")))
 
         def start():
             btn.config(state="disabled")
@@ -1485,7 +1496,7 @@ class AlertWindow:
             except queue.Empty:
                 pass
             w.after(200, pump)
-        btn = tk.Button(w, text=t("Bağlan"), font=("Segoe UI", 10, "bold"), command=start)
+        btn = tk.Button(w, text=t("Connect"), font=("Segoe UI", 10, "bold"), command=start)
         btn.pack(pady=10)
         pump()
 
@@ -1538,7 +1549,7 @@ class Watchdog:
         if self.state.data.get("last_report") is None:
             self.state.set("last_report", time.time())
 
-        self.icon = DogIcon("Watchdog", self.img_sleep, t("{0} — her şey sakin", self.dog), self.build_menu())
+        self.icon = DogIcon("Watchdog", self.img_sleep, t("{0} — all quiet", self.dog), self.build_menu())
 
     # --- settings ---
     @property
@@ -1567,8 +1578,8 @@ class Watchdog:
             i18n.set_language(changed["language"])
         if "breed" in changed:
             self.load_pet()
-        self.write_log(Alert(LOW, t("Ayarlar değiştirildi"), ", ".join(
-            f"{t(settings.FIELDS[k][2])}: {settings.to_form(k, v)}".replace("True", t("açık")).replace("False", t("kapalı"))
+        self.write_log(Alert(LOW, t("Settings changed"), ", ".join(
+            f"{t(settings.FIELDS[k][2])}: {settings.to_form(k, v)}".replace("True", t("on")).replace("False", t("off"))
             for k, v in changed.items())))
         self.refresh_icon()
         self.icon.update_menu()
@@ -1585,7 +1596,7 @@ class Watchdog:
         self.refresh_icon()
         self.icon.update_menu()
         self.window.cmds.put("renamed")
-        self.notify(t("Merhaba, ben {0}!", name), t("Nöbetteyim. Şüpheli bir şey olursa havlarım."))
+        self.notify(t("Hi, I'm {0}!", name), t("I'm on guard. I'll bark if something looks wrong."))
 
     # --- pausing (only when the user presses the button) ---
     def paused_groups(self) -> list[list]:
@@ -1604,15 +1615,15 @@ class Watchdog:
     def pause_process(self, pid: int, created: float) -> None:
         done = pause.pause(pid, created)
         self.state.set("paused", self.paused_groups() + [done])
-        self.write_log(Alert(LOW, t("Program duraklatıldı"), ", ".join(f"{n} (PID {p})" for p, _, n in done)))
+        self.write_log(Alert(LOW, t("Program paused"), ", ".join(f"{n} (PID {p})" for p, _, n in done)))
 
     def resume_process(self, group: list) -> None:
         left = pause.resume(group)
         others = [g for g in self.paused_groups() if g[0][:2] != list(group[0][:2])]
         self.state.set("paused", others + ([left] if left else []))
-        self.write_log(Alert(LOW, t("Program devam ettirildi"), ", ".join(f"{x[2]} (PID {x[0]})" for x in group)))
+        self.write_log(Alert(LOW, t("Program resumed"), ", ".join(f"{x[2]} (PID {x[0]})" for x in group)))
         if left:
-            raise pause.PauseError(t("Bazı parçaları devam ettiremedim: ") + ", ".join(x[2] for x in left))
+            raise pause.PauseError(t("I couldn't resume some parts: ") + ", ".join(x[2] for x in left))
 
     # --- known things ---
     def is_trusted(self, key: str | None) -> bool:
@@ -1630,11 +1641,11 @@ class Watchdog:
     # --- appearance ---
     def refresh_icon(self) -> None:
         if self.unseen:
-            img, title = self.img_alert, t("{0} — {1} uyarı! Görmek için tıkla", self.dog, self.unseen)
+            img, title = self.img_alert, t("{0} — {1} alert(s)! Click to see", self.dog, self.unseen)
         elif self.problems:
-            img, title = self.img_sick, t("{0} iyi değil: {1} izlenemiyor", self.dog, ', '.join(map(t, self.problems)))
+            img, title = self.img_sick, t("{0} isn't well: can't watch {1}", self.dog, ', '.join(map(t, self.problems)))
         else:
-            img, title = self.img_sleep, t("{0} — her şey sakin", self.dog)
+            img, title = self.img_sleep, t("{0} — all quiet", self.dog)
         self.icon.icon = img
         self.icon.title = title[:127]
 
@@ -1692,7 +1703,7 @@ class Watchdog:
             self.write_log(a)
             if a.quiet:
                 self.history.append(a)
-                self.notify(a.title, t("{0}\nAyrıntı için {1} simgesine tıkla.", a.detail, self.dog))
+                self.notify(a.title, t("{0}\nClick {1}'s icon for details.", a.detail, self.dog))
                 self.window.refresh()
         important = [a for a in batch if a.severity >= MEDIUM and not a.quiet]
         if not important:
@@ -1705,10 +1716,10 @@ class Watchdog:
         self.refresh_icon()
         if len(important) == 1:
             a = important[0]
-            self.notify(a.title, t("{0}\nAyrıntı için {1} simgesine tıkla.", a.detail, self.dog))
+            self.notify(a.title, t("{0}\nClick {1}'s icon for details.", a.detail, self.dog))
         else:
             top = max(important, key=lambda a: a.severity)
-            self.notify(t("{0} yeni uyarı", len(important)), t("{0}\nHepsini görmek için {1} simgesine tıkla.", top.title, self.dog))
+            self.notify(t("{0} new alerts", len(important)), t("{0}\nClick {1}'s icon to see them all.", top.title, self.dog))
         self.bark(max(a.severity for a in important))
         self.window.refresh()
         if self.cfg.get("open_window_on_high_alert", True) and any(a.severity == HIGH for a in important):
@@ -1717,7 +1728,7 @@ class Watchdog:
     def write_log(self, a: Alert) -> None:
         with EVENT_LOG.open("a", encoding="utf-8") as f:
             f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{sev_name(a.severity)}] {a.title} — {a.detail}\n")
-            for line in a.facts + ([t("Yorum: {0}", a.comment)] if a.comment else []):
+            for line in a.facts + ([t("In short: {0}", a.comment)] if a.comment else []):
                 f.write(f"    {line}\n")
         if not a.quiet:
             week = time.time() - 8 * 86400
@@ -1753,15 +1764,14 @@ class Watchdog:
     # --- watch loop ---
     def monitor(self) -> None:
         if not self.admin:
-            self.notify(t("Yönetici yetkisi yok"),
-                        t("Güvenlik günlüğü izlenemiyor. Tam koruma için install.ps1 ile kur."))
-        self.write_log(Alert(LOW, t("Watchdog başladı"), t("yönetici={0}", self.admin)))
+            self.notify(t("No administrator rights"),
+                        t("I can't watch the security log. Install with install.ps1 for full protection."))
+        self.write_log(Alert(LOW, t("Watchdog started"), t("admin={0}", self.admin)))
         if "--restarted" in sys.argv:
-            self.raise_alert(Alert(MEDIUM, t("Köpek yeniden başlatıldı"), t("{0} beklenmedik şekilde durmuştu; şimdi yine "
-                                                                             "nöbette.", self.dog),
-                                   comment=t("Büyük olasılıkla bir program hatası. Ama bazı zararlı programlar da "
-                                             "güvenlik araçlarını kapatmaya çalışır; aynı saatlerde başka uyarı "
-                                             "varsa dikkat et.")))
+            self.raise_alert(Alert(MEDIUM, t("The dog was restarted"), t("{0} had stopped unexpectedly and is now "
+                                                                         "back on guard.", self.dog),
+                                   comment=t("Most likely a bug. But some malware also tries to shut down security tools, so "
+                                             "take care if there were other alerts around the same time.")))
         tick = 0
         fails: dict[str, int] = {}
         while not self.stop.is_set():
@@ -1781,7 +1791,7 @@ class Watchdog:
                     w.poll()
                     fails[w.name] = 0
                     if self.problems.pop(w.name, None) is not None:
-                        self.write_log(Alert(LOW, t("Nöbetçi düzeldi"), t(w.name)))
+                        self.write_log(Alert(LOW, t("Watcher recovered"), t(w.name)))
                         self.refresh_icon()
                 except Exception as e:
                     n = fails[w.name] = fails.get(w.name, 0) + 1
@@ -1789,7 +1799,7 @@ class Watchdog:
                         log_error(w.name)
                     if n == 3:
                         self.problems[w.name] = str(e)
-                        self.write_log(Alert(LOW, t("Nöbetçi çalışmıyor"), f"{t(w.name)}: {e}"))
+                        self.write_log(Alert(LOW, t("Watcher not working"), f"{t(w.name)}: {e}"))
                         self.refresh_icon()
             try:
                 HEARTBEAT.write_text(str(time.time()))
@@ -1814,54 +1824,54 @@ class Watchdog:
         for _, sev, title in ev:
             if sev >= MEDIUM:
                 counts[title] = counts.get(title, 0) + 1
-        facts += [t("{0} kez: {1}", n, title) for title, n in sorted(counts.items(), key=lambda x: -x[1])[:8]]
+        facts += [t("{0}×: {1}", n, title) for title, n in sorted(counts.items(), key=lambda x: -x[1])[:8]]
         warn = []
-        s = card.collect(self.state.data.get("disk_health", "bilinmiyor"))
+        s = card.collect(self.state.data.get("disk_health", "unknown"))
         score, _items = card.grade(s)
         if score is not None:
             old = self.state.data.get("last_score")
-            facts.append(t("Güvenlik karnesi: 100 üzerinden {0}", score)
-                         + (t(" (önceki: {0})", old) if old not in (None, score) else ""))
+            facts.append(t("Security report card: {0} out of 100", score)
+                         + (t(" (last time: {0})", old) if old not in (None, score) else ""))
             self.state.set("last_score", score)
         if s.get("rt") is None:
-            facts.append(t("Defender: durumu okunamadı"))
+            facts.append(t("Defender: status could not be read"))
         elif s["rt"]:
-            facts.append(t("Defender: açık (tanımlar {0} günlük)", s.get('age')))
+            facts.append(t("Defender: on (definitions {0} day(s) old)", s.get('age')))
             if (s.get("age") or 0) > 7:
-                warn.append(t("Defender'ın virüs tanımları eski."))
+                warn.append(t("Defender's virus definitions are out of date."))
         else:
-            warn.append(t("Defender'ın gerçek zamanlı koruması kapalı (başka antivirüs kullanıyorsan normal)."))
+            warn.append(t("Defender's real-time protection is off (normal if you use another antivirus)."))
         off = [t(label) for prof, label in FW_PROFILES.items() if reg_dword(
             HKLM, rf"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\{prof}", "EnableFirewall") == 0]
         if off:
-            warn.append(t("Güvenlik duvarı kapalı: {0} ağ.", ', '.join(off)))
+            warn.append(t("Firewall is off: {0} network.", ', '.join(off)))
         else:
-            facts.append(t("Güvenlik duvarı: açık"))
+            facts.append(t("Firewall: on"))
         try:
             days = (datetime.now().astimezone() - datetime.fromisoformat(s["upd"]).astimezone()).days
-            facts.append(t("Windows en son {0} gün önce güncelleme kurdu", days))
+            facts.append(t("Windows last installed updates {0} day(s) ago", days))
             if days > 45:
-                warn.append(t("Windows uzun süredir güncelleme kurmamış."))
+                warn.append(t("Windows hasn't installed updates for a long time."))
         except (KeyError, TypeError, ValueError):
-            facts.append(t("Windows güncellemeleri: durumu okunamadı"))
-        health = self.state.data.get("disk_health", "bilinmiyor")
-        if health == "sorunlu":
-            warn.append(t("Windows bir diskin sağlıklı olmadığını bildiriyor; yedek al."))
+            facts.append(t("Windows updates: status could not be read"))
+        health = self.state.data.get("disk_health", "unknown")
+        if health == "problem":
+            warn.append(t("Windows reports that a drive is unhealthy; make a backup."))
         else:
-            facts.append(t("Disk sağlığı: {0}", t(health)))
+            facts.append(t("Disk health: {0}", t(health)))
         for drive, (free, total) in disk.fixed_drives().items():
-            line = t("{0} sürücüsünde {1:.0f} GB boş (%{2:.0f})", drive, free / 1e9, free / total * 100)
+            line = t("{0} has {1:.0f} GB free ({2:.0f}%)", drive, free / 1e9, free / total * 100)
             if free / total * 100 < self.cfg["disk_low_percent"]:
                 warn.append(line + ".")
             else:
                 facts.append(line)
         if self.problems:
-            warn.append(t("{0} şunları izleyemiyor: {1}.", self.dog, ', '.join(map(t, self.problems))))
-        facts += [t("DİKKAT: {0}", x) for x in warn]
-        comment = (t("Yukarıda DİKKAT yazan konulara bakmanı öneririm.") if warn else
-                   t("Bu hafta YÜKSEK uyarı var; hepsini tanıdığından emin ol.") if high else
-                   t("Sakin bir hafta. Dikkat gerektiren bir şey görmedim."))
-        self.raise_alert(Alert(LOW, t("Haftalık özet"), t("Son 7 günde {0} yüksek, {1} orta uyarı.", high, med),
+            warn.append(t("{0} can't watch: {1}.", self.dog, ', '.join(map(t, self.problems))))
+        facts += [t("ATTENTION: {0}", x) for x in warn]
+        comment = (t("I suggest looking at the ATTENTION lines above.") if warn else
+                   t("There were HIGH alerts this week; make sure you recognize them all.") if high else
+                   t("A quiet week. I saw nothing that needs attention."))
+        self.raise_alert(Alert(LOW, t("Weekly report"), t("Last 7 days: {0} high, {1} medium alerts.", high, med),
                                facts=facts, comment=comment, quiet=True))
 
     def toggle_night(self, *_) -> None:
@@ -1874,12 +1884,12 @@ class Watchdog:
         def work():
             if self.lan.is_home():
                 self.lan.clear_home()
-                self.notify(t("Ev ağı izlenmiyor"), t("Ağa katılan cihazlara artık bakmıyorum."))
+                self.notify(t("Home network not watched"), t("I no longer look for new devices."))
             elif self.lan.set_home():
-                self.notify(t("Bu ağ evin olarak kaydedildi"), t("İlk 24 saat cihazları tanıyacağım, sonra "
-                                                               "yenilerini haber vereceğim."))
+                self.notify(t("Saved as your home network"), t("I'll learn your devices for the first 24 hours, then tell "
+                                                               "you about new ones."))
             else:
-                self.notify(t("Ağ bulunamadı"), t("Önce evdeki Wi-Fi'a bağlan, sonra yeniden dene."))
+                self.notify(t("No network found"), t("Connect to your home Wi-Fi first, then try again."))
             self.icon.update_menu()
         threading.Thread(target=work, daemon=True).start()
 
@@ -1887,27 +1897,27 @@ class Watchdog:
     def build_menu(self) -> pystray.Menu:
         M = pystray.MenuItem
         return pystray.Menu(
-            M(lambda _: t("Durum: {0}", t("ALARM — ") + str(self.unseen) + t(" uyarı") if self.unseen else t("uyuyor 💤")),
+            M(lambda _: t("Status: {0}", t("ALERT — ") + str(self.unseen) + t(" alert(s)") if self.unseen else t("asleep 💤")),
               None, enabled=False),
-            M(lambda _: t("Uyarıları göster"), self.show_window, default=True),
-            M(lambda _: t("{0} uyusun (uyarıları gördüm)", self.dog), self.acknowledge),
-            M(lambda _: t("Günlük dosyasını aç"), self.open_log),
-            M(lambda _: t("Haftalık özeti şimdi göster"), self.weekly_report),
-            M(lambda _: t("Güvenlik karnesi"), lambda *_: self.window.cmds.put("card")),
-            M(lambda _: t("Ayarlar…"), lambda *_: self.window.cmds.put("settings")),
-            M(lambda _: t("Tanıdıklar…"), lambda *_: self.window.cmds.put("trusted")),
+            M(lambda _: t("Show alerts"), self.show_window, default=True),
+            M(lambda _: t("Let {0} sleep (I've seen the alerts)", self.dog), self.acknowledge),
+            M(lambda _: t("Open log file"), self.open_log),
+            M(lambda _: t("Show weekly report now"), self.weekly_report),
+            M(lambda _: t("Security report card"), lambda *_: self.window.cmds.put("card")),
+            M(lambda _: t("Settings…"), lambda *_: self.window.cmds.put("settings")),
+            M(lambda _: t("Known things…"), lambda *_: self.window.cmds.put("trusted")),
             pystray.Menu.SEPARATOR,
-            M(lambda _: t("Bu ağ evim, yeni cihazları haber ver"), self.toggle_home, checked=lambda _: self.lan.is_home()),
-            M(lambda _: t("Telefona bildirim: açık ({0})", self.phone.cfg['who']) if self.phone.on
-              else t("Telefona bildirim: kapalı…"), lambda *_: self.window.cmds.put("phone")),
-            M(lambda _: t("Gece sessiz modu ({0}:00–{1}:00)", self.cfg['night_start'], self.cfg['night_end']), self.toggle_night,
+            M(lambda _: t("This is my home network, report new devices"), self.toggle_home, checked=lambda _: self.lan.is_home()),
+            M(lambda _: t("Phone notifications: on ({0})", self.phone.cfg['who']) if self.phone.on
+              else t("Phone notifications: off…"), lambda *_: self.window.cmds.put("phone")),
+            M(lambda _: t("Quiet at night ({0}:00–{1}:00)", self.cfg['night_start'], self.cfg['night_end']), self.toggle_night,
               checked=lambda _: self.cfg["night_mode"]),
-            M(lambda _: t("YÜKSEK uyarıda ses kapalı olsa da havla"), self.toggle_force_sound,
+            M(lambda _: t("Bark at HIGH alerts even when muted"), self.toggle_force_sound,
               checked=lambda _: self.force_sound()),
-            M(lambda _: t("Sesi aç") if time.time() < self.muted_until else t("1 saat sessize al"), self.toggle_mute),
-            M(lambda _: t("Test alarmı"), self.test_alarm),
+            M(lambda _: t("Unmute") if time.time() < self.muted_until else t("Mute for 1 hour"), self.toggle_mute),
+            M(lambda _: t("Test alarm"), self.test_alarm),
             pystray.Menu.SEPARATOR,
-            M(lambda _: t("Çıkış"), self.quit),
+            M(lambda _: t("Exit"), self.quit),
         )
 
     def show_window(self, *_):
@@ -1930,7 +1940,7 @@ class Watchdog:
 
     def test_alarm(self, *_):
         self.last_bark = 0
-        self.raise_alert(Alert(HIGH, t("Test alarmı"), t("Hav hav! Ben {0}, nöbetteyim.", self.dog)))
+        self.raise_alert(Alert(HIGH, t("Test alarm"), t("Woof woof! I'm {0}, on guard.", self.dog)))
 
     def quit(self, *_):
         self.window.close()
@@ -1959,23 +1969,23 @@ def selftest() -> None:
         from pystray import _win32  # noqa: F401
         out.append("pystray ok")
         for n in (x for pair in SOUNDS.values() for x in pair):
-            assert (ASSET_DIR / n).exists(), f"eksik: {n}"
+            assert (ASSET_DIR / n).exists(), f"missing: {n}"
         assert len([art.icons(b) for b in art.BREEDS]) == len(art.BREEDS)
         out.append("assets ok")
         win32evtlog.EvtQuery("System", win32evtlog.EvtQueryChannelPath | win32evtlog.EvtQueryReverseDirection, "*")
         out.append("evtlog ok")
         psutil.net_connections(kind="inet")
         out.append("psutil ok")
-        assert disk.fixed_drives() and disk.WriteWatcher._read() and disk.user_folders(), "disk okunamadı"
+        assert disk.fixed_drives() and disk.WriteWatcher._read() and disk.user_folders(), "could not read the disks"
         out.append("disk ok")
-        assert guards.TaskWatcher(type("A", (), {"state": State()})()).read(), "görevler okunamadı"
+        assert guards.TaskWatcher(type("A", (), {"state": State()})()).read(), "could not read the tasks"
         out.append("tasks ok")
-        assert programs.installed_programs(), "programlar okunamadı"
+        assert programs.installed_programs(), "could not read the programs"
         out.append("programs ok")
         out.append(f"card {card.grade(card.collect())[0]}")
-        assert guards.present_devices(), "aygıtlar okunamadı"
+        assert guards.present_devices(), "could not read the devices"
         out.append("usb ok")
-        assert analysis.inspect(os.path.expandvars(r"%SystemRoot%\explorer.exe")).signed, "imza okunamadı"
+        assert analysis.inspect(os.path.expandvars(r"%SystemRoot%\explorer.exe")).signed, "could not read the signature"
         out.append("signature ok")
         import ssl
         import win32crypt

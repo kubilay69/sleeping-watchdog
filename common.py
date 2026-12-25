@@ -8,7 +8,7 @@ from datetime import datetime
 from i18n import t
 
 HIGH, MEDIUM, LOW = 3, 2, 1
-SEV_NAME = {HIGH: "YÜKSEK", MEDIUM: "ORTA", LOW: "BİLGİ"}
+SEV_NAME = {HIGH: "HIGH", MEDIUM: "MEDIUM", LOW: "INFO"}
 
 
 def sev_name(severity: int) -> str:

@@ -121,7 +121,7 @@ class Flow(unittest.TestCase):
         a = Fake()
 
         def mk():
-            return Alert(HIGH, "Dışarıdan bağlantı: SSH", trust_key="k")
+            return Alert(HIGH, "Inbound connection: SSH", trust_key="k")
         a.raise_alert(mk())
         a.trust("k", "etiket")
         a.raise_alert(mk())
@@ -132,8 +132,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(a.barks, [HIGH, HIGH])
 
     def test_comments(self):
-        for t in ("Yeni kullanıcı hesabı oluşturuldu", "Güvenlik günlüğü silindi!", "Hesap kilitlendi",
-                  "Windows Güvenlik Duvarı kapalı (Ortak ağ)"):
+        for t in ("New user account created", "Security log cleared!", "Account locked",
+                  "Windows Firewall is off (Public network)"):
             self.assertTrue(w.comment_for(t))
             self.assertNotEqual(w.advice_for(t), w.ADVICE[-1][1])
 
@@ -209,7 +209,8 @@ class Flow(unittest.TestCase):
         self.assertIn("imzalanmış", x.comment)
 
     def test_autorun(self):
-        x = w.SystemConfigWatcher.autorun_alert("Açılışa yeni program eklendi", r"HKCU\Run\T", f'"{EDGE}" --x')
+        Fake()  # sets the language
+        x = w.SystemConfigWatcher.autorun_alert("New startup program added", r"HKCU\Run\T", f'"{EDGE}" --x')
         self.assertTrue(x.trust_key)
         self.assertIn("imzalanmış", x.comment)
 
@@ -251,7 +252,7 @@ class Settings(unittest.TestCase):
         self.assertEqual((c["night_start"], c["bark"], c["ignore_remote_ips"]), (23, False, []))
         w.CONFIG_FILE.write_text("{bozuk", encoding="utf-8")
         self.assertEqual(w.load_config()["night_start"], 23)
-        self.assertEqual(w.CONFIG_FILE.with_suffix(".bozuk.json").read_text(), "{bozuk")
+        self.assertEqual(w.CONFIG_FILE.with_suffix(".broken.json").read_text(), "{bozuk")
 
 
 TURKISH = set("çğışÇĞİŞ")
@@ -266,44 +267,56 @@ class Translation(unittest.TestCase):
     def test_cat_never_barks(self):
         """Every text that mentions a dog needs a cat version (except breed names)."""
         dog = re.compile(r"köpe|havla|\bhav\b|🐶|🐕|\bdogs?\b|\bbark|woof|watchdog", re.I)
-        fine = {"Watchdog başladı", "🐶 Köpek"} | {b["name"] for b in art.BREEDS.values()}
-        need = {k for k, v in i18n.EN.items() if (dog.search(k) or dog.search(v)) and k not in fine}
+        fine = {"Watchdog started", "🐶 Dog"} | {b["name"] for b in art.BREEDS.values()}
+        need = {k for k, v in i18n.TR.items() if (dog.search(k) or dog.search(v)) and k not in fine}
         for lang, texts in i18n.CAT.items():
             self.assertEqual(need ^ set(texts), set())
             self.assertEqual([v for v in texts.values() if dog.search(v)], [])
             for k, v in texts.items():
                 self.assertEqual(*(sorted(f[1] for f in string.Formatter().parse(x) if f[1]) for x in (k, v)))
         i18n.set_pet("cat")
-        self.assertEqual(i18n.t("Köpek yeniden başlatıldı"), "Kedi yeniden başlatıldı")
-        self.assertIn("errors.log", w.advice_for(i18n.t("Köpek yeniden başlatıldı")))
+        self.assertEqual(i18n.t("The dog was restarted"), "Kedi yeniden başlatıldı")
+        self.assertIn("errors.log", w.advice_for(i18n.t("The dog was restarted")))
 
     def test_catalog(self):
-        """Do the placeholders match, and is there any Turkish left in the English texts?"""
+        """Do the placeholders match, and is there any Turkish in the English texts?"""
         fields = [(k, v, *(sorted({f[1] for f in string.Formatter().parse(x) if f[1]}) for x in (k, v)))
-                  for k, v in i18n.EN.items()]
+                  for k, v in i18n.TR.items()]
         self.assertEqual([k for k, v, a, b in fields if a != b], [])
-        self.assertEqual([v for v in i18n.EN.values() if TURKISH & set(v)], [])
+        self.assertEqual([k for k in i18n.TR if TURKISH & set(k)], [])
 
     def test_every_text_is_translated(self):
-        """Every string with Turkish letters must be in the catalog (except docstrings and self-test output)."""
-        internal = {"yöneticiler", "uzak masaüstü kullanıcıları", "portu açıldı", "disk okunamadı", "programlar okunamadı", "— her şey sakin", "görevler okunamadı",
-                    "aygıtlar okunamadı", "imza okunamadı", "Köpük", "Türkçe", "Başlangıç klasörü\\"}
-        prefixes = {k for k, _ in w.ADVICE + w.COMMENTS}
-        missing = []
+        """Source texts are English and all of them are in the catalog; the catalog has no leftovers."""
+        turkish_on_purpose = {"yöneticiler", "uzak masaüstü kullanıcıları", "Köpük", "Türkçe", "— her şey sakin", w.STARTUP_KEY} | set(w.LEGACY)
+        found, used, left = set(), set(), []
         for m in MODULES:
             tree = ast.parse((ROOT / f"{m}.py").read_text(encoding="utf-8-sig"))
-            docs = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
             traps = {id(x) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "TRAPS"
                      for x in ast.walk(n)}
             for n in ast.walk(tree):
-                if isinstance(n, ast.Constant) and isinstance(n.value, str) and (TURKISH | set("öüÖÜ")) & set(n.value) \
-                        and id(n) not in docs | traps and n.value not in i18n.EN and n.value not in internal | prefixes:
-                    missing.append((m, n.lineno, n.value[:70]))
-        self.assertEqual(missing, [])
-        used = {n.args[0].value for m in MODULES
-                for n in ast.walk(ast.parse((ROOT / f"{m}.py").read_text(encoding="utf-8-sig")))
-                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "t" and isinstance(n.args[0], ast.Constant)}
-        self.assertEqual([k for k in used if k not in i18n.EN], [])
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in traps:
+                    found.add(n.value)
+                    if (TURKISH | set("öüÖÜ")) & set(n.value) and n.value not in turkish_on_purpose:
+                        left.append((m, n.lineno, n.value[:70]))
+                if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "t" and isinstance(n.args[0], ast.Constant):
+                    used.add(n.args[0].value)
+        self.assertEqual(left, [])
+        # texts that reach t() through a table instead of directly
+        used |= {text for _, text in w.ADVICE + w.COMMENTS} | {b["name"] for b in art.BREEDS.values()}
+        used |= {x for _, fields in settings.TABS for f in fields for x in f[2:4] if x} | {name for name, _ in settings.TABS}
+        self.assertEqual(used - set(i18n.TR), set())
+        self.assertEqual(set(i18n.TR) - found, set())  # an edited source text leaves its old key behind
+
+    def test_values_saved_by_old_versions(self):
+        """Up to 1.6.2 a few Turkish source texts were stored in config.json and state.json."""
+        w.CONFIG_FILE.write_text('{"language": "en", "sensitive_ports": {"3389": "Uzak Masaüstü (RDP)", "99": "Benim"}}', encoding="utf-8")
+        w.STATE_FILE.write_text('{"disk_health": "sağlıklı"}', encoding="utf-8")
+        try:
+            self.assertEqual(w.load_config()["sensitive_ports"], {"3389": "Remote Desktop (RDP)", "99": "Benim"})
+            self.assertEqual(w.State().data["disk_health"], "healthy")
+        finally:
+            w.CONFIG_FILE.unlink()
+            w.STATE_FILE.unlink()
 
     def test_alerts_in_english(self):
         a = Fake()
@@ -324,11 +337,11 @@ class Translation(unittest.TestCase):
                 if x:
                     a.raise_alert(x)
         a.raise_alert(w.system_handlers(a.state)[7045]({"data": {"ServiceName": "s", "ImagePath": EDGE}}))
-        a.raise_alert(w.SystemConfigWatcher.autorun_alert(i18n.t("Açılışa yeni program eklendi"), "HKCU\\Run\\T", EDGE))
+        a.raise_alert(w.SystemConfigWatcher.autorun_alert(i18n.t("New startup program added"), "HKCU\\Run\\T", EDGE))
         task = guards.TaskWatcher(a)
         a.raise_alert(task.describe("\\T", ["powershell.exe x"], guards.task_meta(xml("a")), True))
         a.state.data["usb_seen"] = []
-        guards.UsbWatcher(a, lambda: {"usb-disk:B": ("USB bellek veya disk", "K")}).poll()
+        guards.UsbWatcher(a, lambda: {"usb-disk:B": ("USB stick or drive", "K")}).poll()
         a.raise_alert(programs.ProgramWatcher.describe({"name": "P", "publisher": "", "version": "1", "folder": "", "icon": EDGE}))
         a.state.data["defender_exclusions"] = []
         programs.ExclusionWatcher(a, lambda: {"Extensions|exe": "Extensions"}).poll()
@@ -350,7 +363,7 @@ class Translation(unittest.TestCase):
             a.open_log = lambda: None
             a.lan = types.SimpleNamespace(is_home=lambda: False)
             a.phone = types.SimpleNamespace(on=False)
-            a.raise_alert(Alert(MEDIUM, i18n.t("Disk dolmak üzere"), "x", facts=["y"], trust_key="k"))
+            a.raise_alert(Alert(MEDIUM, i18n.t("Disk almost full"), "x", facts=["y"], trust_key="k"))
             out = queue.Queue()
 
             def texts(x):
@@ -436,7 +449,7 @@ class Pets(unittest.TestCase):
         a = Fake()
         a.cfg = w.load_config()
         a.apply_settings({"breed": "cat_tuxedo"})
-        self.assertIn("Miyav!", i18n.t("Hav hav! Ben {0}, nöbetteyim.", "X"))
+        self.assertIn("Miyav!", i18n.t("Woof woof! I'm {0}, on guard.", "X"))
         self.assertIs(a.img_alert, a._pets["cat_tuxedo"]["alert"])
         self.assertEqual(w.load_config()["breed"], "cat_tuxedo")
         played = []
@@ -509,7 +522,7 @@ class Programs(unittest.TestCase):
 
 class Card(unittest.TestCase):
     GOOD = {"rt": True, "age": 0, "av": ["Windows Defender"], "fwp": [], "firewall": [1, 1, 1], "days": 5, "uac": 1, "bl": 1,
-            "rdp_deny": 1, "autologon": "0", "secureboot": 1, "health": "sağlıklı", "exclusions": {}}
+            "rdp_deny": 1, "autologon": "0", "secureboot": 1, "health": "healthy", "exclusions": {}}
 
     def test_grades(self):
         score, items = card.grade(self.GOOD)
@@ -676,7 +689,7 @@ class DiskTest(unittest.TestCase):
         x = disk.DiskWatcher(a, lambda: dict(sp), lambda: he)
         x.check_space(1e9)
         x.check_health()
-        self.assertEqual((a.raised, a.state.data["disk_health"]), ([], "sağlıklı"))
+        self.assertEqual((a.raised, a.state.data["disk_health"]), ([], "healthy"))
         sp["C:\\"] = (60e9, 250e9)
         x.check_space(1e9 + 1000)
         sp["C:\\"] = (12e9, 250e9)
@@ -743,8 +756,8 @@ class PauseTest(unittest.TestCase):
 
 class Usb(unittest.TestCase):
     def test_usb(self):
-        a, now = Fake(), {"usb-klavye:A": ("USB klavye", "Eski")}
-        u, disk = guards.UsbWatcher(a, lambda: dict(now)), ("USB bellek veya disk", "Kingston")
+        a, now = Fake(), {"usb-klavye:A": ("USB keyboard", "Eski")}
+        u, disk = guards.UsbWatcher(a, lambda: dict(now)), ("USB stick or drive", "Kingston")
 
         def replug(gone):
             now.pop("usb-disk:B")

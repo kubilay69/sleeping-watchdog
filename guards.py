@@ -58,23 +58,23 @@ def task_actions(xml: str) -> list[str]:
 def task_meta(xml: str) -> dict[str, str]:
     root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", xml))
     out, trig = {}, []
-    names = {"LogonTrigger": t("oturum açılınca"), "BootTrigger": t("bilgisayar açılınca"), "TimeTrigger": t("belirli saatte"),
-             "CalendarTrigger": t("düzenli aralıklarla"), "RegistrationTrigger": t("kaydedilir kaydedilmez"),
-             "IdleTrigger": t("bilgisayar boştayken"), "EventTrigger": t("bir olay olunca"),
-             "SessionStateChangeTrigger": t("kilit açılınca/kapanınca")}
+    names = {"LogonTrigger": t("at sign-in"), "BootTrigger": t("at startup"), "TimeTrigger": t("at a set time"),
+             "CalendarTrigger": t("on a schedule"), "RegistrationTrigger": t("as soon as it is registered"),
+             "IdleTrigger": t("when the PC is idle"), "EventTrigger": t("when an event occurs"),
+             "SessionStateChangeTrigger": t("on lock/unlock")}
     for el in root.iter():
         tag = el.tag.split("}")[-1]
         if tag in names:
             trig.append(names[tag])
         elif tag in ("Author", "RunLevel", "UserId") and el.text:
             out.setdefault(tag, el.text.strip())
-    out["Triggers"] = ", ".join(dict.fromkeys(trig)) or t("elle veya başka bir program tarafından")
+    out["Triggers"] = ", ".join(dict.fromkeys(trig)) or t("manually or by another program")
     return out
 
 
 class TaskWatcher:
     """Reports scheduled tasks that are new or whose command changed."""
-    name = "Zamanlanmış görevler"
+    name = "Scheduled tasks"
     setting = "watch_scheduled_tasks"
     every = 60
 
@@ -136,14 +136,14 @@ class TaskWatcher:
     def describe(self, path: str, actions: list[str], meta: dict, is_new: bool) -> Alert:
         cmds = [a for a in actions if not a.startswith("COM:")]
         infos = [analysis.inspect(analysis.exe_from_command(c)) for c in cmds]
-        facts = [t("Görev: {0}", path)] + [t("Komut: {0}", a[:400]) for a in actions[:5]]
+        facts = [t("Task: {0}", path)] + [t("Command: {0}", a[:400]) for a in actions[:5]]
         for i in infos[:3]:
             facts += analysis.file_facts(i)
-        facts.append(t("Ne zaman çalışır: {0}", meta['Triggers']))
+        facts.append(t("Runs: {0}", meta['Triggers']))
         if meta.get("RunLevel") == "HighestAvailable":
-            facts.append(t("Yetki: yönetici"))
+            facts.append(t("Rights: administrator"))
         if meta.get("Author"):
-            facts.append(t("Yazar (görevin kendi beyanı): {0}", meta['Author'][:120]))
+            facts.append(t("Author (as claimed by the task): {0}", meta['Author'][:120]))
         # Windows' own updates add many tasks; only log them.
         sysroot = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\system32\\"
         windows_own = path.lower().startswith("\\microsoft\\windows\\") and bool(cmds) and all(
@@ -153,15 +153,14 @@ class TaskWatcher:
             worst = next((i for i in infos if i.name.lower() in analysis.SCRIPT_HOSTS or not i.signed), infos[0])
             comment = analysis.file_comment(worst)
         else:
-            comment = t("Görev bir program yerine bir Windows bileşeni (COM) çalıştırıyor; ne yaptığını buradan "
-                        "göremiyorum.")
+            comment = t("The task runs a Windows component (COM) instead of a program; I can't see from here what it does.")
         ident = "+".join(i.identity or "?" for i in infos)
         return Alert(LOW if windows_own else MEDIUM,
-                     t("Yeni zamanlanmış görev") if is_new else t("Zamanlanmış görev değiştirildi"),
+                     t("New scheduled task") if is_new else t("Scheduled task changed"),
                      path.rsplit("\\", 1)[-1], facts=facts, comment=comment,
                      trust_key=f"task:{normalize(path)}|{normalize(' ; '.join(actions))}|{ident}"
                      if infos and "?" not in ident else None,
-                     trust_label=t("Görev: {0}", path))
+                     trust_label=t("Task: {0}", path))
 
 
 # --------------------------------------------------------------------------
@@ -213,13 +212,13 @@ def top_writers(seconds: float = 1.0) -> tuple[str, list[tuple]]:
     b = snap()
     d = sorted(((n - a.get(k, 0), k) for k, n in b.items() if k[0] != os.getpid()), reverse=True)[:3]
     d = [(delta, k) for delta, k in d if delta > 100_000]
-    text = ", ".join(t("{0} (PID {1}, {2:.1f} MB/sn)", k[2], k[0], delta / 1e6) for delta, k in d)
-    return text or t("belirgin bir program yok"), [k for _, k in d if pause.can_pause(k[0])]
+    text = ", ".join(t("{0} (PID {1}, {2:.1f} MB/s)", k[2], k[0], delta / 1e6) for delta, k in d)
+    return text or t("no obvious program"), [k for _, k in d if pause.can_pause(k[0])]
 
 
 class RansomTrap:
     """Puts decoy files in Documents and raises the alarm if their content changes."""
-    name = "Fidye yazılımı tuzağı"
+    name = "Ransomware trap"
 
     def __init__(self, app, parent: Path | None = None):
         self.app = app
@@ -287,32 +286,32 @@ class RansomTrap:
                 if self.stats.get(name) == sig:
                     continue
                 if self._hash(p) != digest:
-                    bad.append(t("{0}: içeriği değişti", name))
+                    bad.append(t("{0}: content changed", name))
                 else:
                     self.stats[name] = sig
             except FileNotFoundError:
-                bad.append(t("{0}: silindi veya adı değişti", name))
+                bad.append(t("{0}: deleted or renamed", name))
             except OSError:
                 continue  # another program may be reading it right now (backup, antivirus)
         if not bad:
             return
         writers, suspects = top_writers()
-        facts = [t("Klasör: {0}", d)] + bad
+        facts = [t("Folder: {0}", d)] + bad
         try:
             extra = [x.name for x in d.iterdir() if x.name not in trap["files"]][:5]
             if extra:
-                facts.append(t("Klasördeki yeni dosyalar: ") + ", ".join(extra))
+                facts.append(t("New files in the folder: ") + ", ".join(extra))
         except OSError:
             pass
-        facts.append(t("Şu an diske en çok yazanlar (suçlu oldukları anlamına gelmez): ")
+        facts.append(t("Writing most to disk right now (doesn't mean they're guilty): ")
                      + writers)
         self.app.trap_alarm = True
         self.app.state.set("trap", None)
         self.app.raise_alert(Alert(
-            HIGH, t("Fidye yazılımı tuzağına dokunuldu!"), t("{0} tuzak dosyası değişti veya silindi.", len(bad)), facts=facts,
+            HIGH, t("Something touched the ransomware trap!"), t("{0} decoy file(s) changed or deleted.", len(bad)), facts=facts,
             suspects=suspects,
-            comment=t("Bu dosyalara normalde kimse dokunmaz. Sen veya evden biri klasörü sildiyse ya da taşıdıysa "
-                      "sorun yok. Değilse bir program şu anda belgelerini şifreliyor olabilir.")))
+            comment=t("Nobody normally touches these files. If you or someone at home deleted or moved the folder, all is "
+                      "well. If not, a program may be encrypting your documents right now.")))
 
 
 # --------------------------------------------------------------------------
@@ -344,6 +343,7 @@ def present_devices() -> list[str]:
 
 def usb_device(dev_id: str) -> tuple[str, str, str] | None:
     """(trust key, type, name), or None for devices we don't care about."""
+    # The usb-... prefixes are saved in state.json as trust keys, so they keep their original names.
     up = dev_id.upper()
     root = "SYSTEM\\CurrentControlSet\\Enum\\" + dev_id
     cls = str(reg_get(HKLM, root, "ClassGUID") or "").lower()
@@ -352,26 +352,26 @@ def usb_device(dev_id: str) -> tuple[str, str, str] | None:
     vid = re.search(r"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", up)
     if up.startswith("USBSTOR\\") or (up.startswith("USB\\") and str(
             reg_get(HKLM, root, "Service") or "").lower() == "uaspstor"):
-        return f"usb-disk:{up}", "USB bellek veya disk", name
+        return f"usb-disk:{up}", "USB stick or drive", name
     if up.startswith("HID\\VID_") and cls == CLASS_KEYBOARD and vid:
-        return f"usb-klavye:{vid.group()}", "USB klavye", name
+        return f"usb-klavye:{vid.group()}", "USB keyboard", name
     if up.startswith("USB\\") and cls == CLASS_NET:
-        return f"usb-ag:{up}", "USB ağ bağdaştırıcısı", name
+        return f"usb-ag:{up}", "USB network adapter", name
     if up.startswith("USB\\") and cls == CLASS_WPD:
-        return f"usb-tasinabilir:{up}", "Telefon, kamera veya taşınabilir aygıt", name
+        return f"usb-tasinabilir:{up}", "Phone, camera or portable device", name
     return None
 
 
 USB_COMMENTS = {
-    "USB klavye": "Yeni bir klavye taktıysan normal. Klavye takmadıysan ciddiye al: bazı zararlı USB aygıtları kendini "
-                  "klavye gibi tanıtıp senin yerine komut yazar. Oyun fareleri ve kablosuz alıcılar da klavye görünebilir.",
-    "USB bellek veya disk": "Kendin taktıysan sorun yok. Bulduğun veya tanımadığın bir belleği açma.",
-    "USB ağ bağdaştırıcısı": "İnternet trafiğin bu aygıttan geçebilir. Kendin takmadıysan çıkar.",
+    "USB keyboard": "Normal if you plugged in a new keyboard. If you didn't, take it seriously: some malicious USB devices pose "
+                    "as a keyboard and type commands for you. Gaming mice and wireless receivers can also show up as keyboards.",
+    "USB stick or drive": "All is well if you plugged it in. Never open a stick you found or don't recognize.",
+    "USB network adapter": "Your internet traffic may pass through this device. If you didn't plug it in, remove it.",
 }
 
 
 class UsbWatcher:
-    name = "USB aygıtları"
+    name = "USB devices"
     setting = "watch_usb"
     GONE_AFTER = 3  # devices that vanish briefly on wake-up shouldn't alert again
 
@@ -402,10 +402,10 @@ class UsbWatcher:
                 self.app.trust(key, f"{t(kind)}: {name}", save=False)
             elif fresh and (not self.first or key not in seen):
                 self.app.raise_alert(Alert(
-                    MEDIUM, t("USB takıldı: {0}", t(kind)), name,
-                    facts=[t("Aygıt: {0}", name), t("Tür: {0}", t(kind)), t("Kimlik: {0}", key.split(':', 1)[1]),
-                           t("Daha önce ") + (t("takılmıştı") if key in seen else t("hiç takılmamıştı"))],
-                    comment=t(USB_COMMENTS.get(kind, t("Kendin taktıysan sorun yok."))),
+                    MEDIUM, t("USB plugged in: {0}", t(kind)), name,
+                    facts=[t("Device: {0}", name), t("Type: {0}", t(kind)), t("ID: {0}", key.split(':', 1)[1]),
+                           t("Seen before: ") + (t("yes") if key in seen else t("never"))],
+                    comment=t(USB_COMMENTS.get(kind, t("All is well if you plugged it in."))),
                     trust_key=key, trust_label=f"{t(kind)}: {name}"))
         for key in [k for k in self.present if k not in now]:
             self.present[key] += 1
@@ -451,7 +451,7 @@ def current_network() -> tuple[str, ipaddress.IPv4Network, str] | None:
 
 class LanWatcher:
     """Reports new devices on the network the user marked as home. Sends nothing on other networks."""
-    name = "Ev ağı"
+    name = "Home network"
     every = 300
     LEARN_SECONDS = 86400
 
@@ -518,11 +518,12 @@ class LanWatcher:
             changed = True
             private = bool(int(mac[:2], 16) & 2)
             self.app.raise_alert(Alert(
-                LOW if learning else MEDIUM, t("Ev ağına yeni cihaz katıldı"), f"{host or t("Adı bilinmiyor")} ({ip})",
-                facts=[t("Cihaz adı: {0}", host or t("bildirmedi")), f"IP: {ip}", f"MAC: {mac}"
-                       + (t(" (rastgele üretilmiş gizlilik adresi)") if private else "")],
-                comment=(t("Büyük olasılıkla bir telefon veya tablet: bunlar gizlilik için adres değiştirir, bu "
-                           "yüzden tanıdığın bir cihaz da yeni görünebilir. ") if private else "")
-                + t("Az önce evde yeni bir cihaz bağlandıysa odur. Kimsenin haberi yoksa Wi-Fi şifreni değiştir.")))
+                LOW if learning else MEDIUM, t("New device on your home network"), f"{host or t("Unknown name")} ({ip})",
+                facts=[t("Device name: {0}", host or t("not reported")), f"IP: {ip}", f"MAC: {mac}"
+                       + (t(" (randomized privacy address)") if private else "")],
+                comment=(t("Most likely a phone or tablet: they change addresses for privacy, so a device you know "
+                           "can look new. ") if private else "")
+                + t("If someone at home just connected a new device, that's it. If nobody knows about it, change your Wi-Fi "
+                    "password.")))
         if changed and self.app.state.data.get("home_net"):
             self.app.state.set("home_net", {**home, "devices": devices})
