@@ -57,7 +57,17 @@ Know what it is? Click **"I know this one"** and the dog stops barking about it.
 
 ## Install
 
-You need Windows 10 or 11 and [Python](https://www.python.org/downloads/) 3.12 or newer (developed and tested on 3.14).
+**[⬇ Download Watchdog-Setup.exe](https://github.com/kubilay69/sleeping-watchdog/releases/latest/download/Watchdog-Setup.exe)** for 64-bit Windows 10 or 11. No Python needed.
+
+The installer isn't code-signed yet, so Windows SmartScreen may warn you about an unknown publisher. If you'd rather not trust a stranger's .exe (good instinct), run it from source instead.
+
+It asks for administrator rights, because Windows only lets administrators read the security log. It then starts when you sign in, and the dog appears next to the clock.
+
+To remove it, turn off the ransomware trap in Settings (this removes the decoy files), then uninstall it from Windows Settings > Apps.
+
+### Run from source
+
+You need [Python](https://www.python.org/downloads/) 3.12 or newer (developed and tested on 3.14).
 
 ```powershell
 git clone https://github.com/kubilay69/sleeping-watchdog.git
@@ -65,9 +75,7 @@ cd sleeping-watchdog
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-It asks for administrator rights, because Windows only lets administrators read the security log. It then starts with Windows, and the dog appears next to the clock.
-
-To remove it, turn off the ransomware trap in Settings (this removes the decoy files), then run `uninstall.ps1`.
+To remove it, turn off the ransomware trap, then run `uninstall.ps1`.
 
 ## Settings without config files
 
