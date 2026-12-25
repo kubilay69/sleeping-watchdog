@@ -20,6 +20,12 @@ Windows already records a lot of the warning signs: failed logins, new services,
 
 Sleeping Watchdog reads those signs for you. Most of the time it sleeps. When something suspicious happens, it **barks**, and then tells you in plain language **what happened, which program did it, and whether you should worry.**
 
+## Meet Köpük
+
+<div align="center"><img src="docs/kopuk.jpg" width="620" alt="Köpük, a white Labrador in a bow tie, next to the cartoon version with the same pink nose"></div>
+
+Köpük is a white Labrador with a pink nose, and he is why this app is a dog. He takes security very seriously, as you can tell from the bow tie.
+
 ## Pick your guard
 
 Dog or cat? Choose one of 20 looks, give it a name, and it starts its shift.

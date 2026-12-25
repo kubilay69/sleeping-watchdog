@@ -13,7 +13,8 @@ N = 512  # büyük çizilip küçültülür
 BREEDS: dict[str, dict] = {
     "dog_classic": dict(name="Köpek — Sevimli karışık", fur="#E2A45C", dark="#9A5B2C", light="#FFF1DC", ear="flop", mark="blaze"),
     "dog_golden": dict(name="Köpek — Golden Retriever", fur="#EDBE73", dark="#D49A4A", light="#FBE7C2", ear="flop"),
-    "dog_labrador_white": dict(name="Köpek — Beyaz Labrador", fur="#FAF3E6", dark="#E9D8BC", light="#FFFFFF", ear="flop"),
+    "dog_labrador_white": dict(name="Köpek — Beyaz Labrador", fur="#FAF3E6", dark="#EBC9A0", light="#FFFFFF", ear="flop",
+                               nose="#D4848C", eyes=("#A8743A", "#A8743A")),
     "dog_labrador": dict(name="Köpek — Siyah Labrador", fur="#43403F", dark="#2A2827", light="#5C5856", ear="flop", nose="#111111"),
     "dog_kangal": dict(name="Köpek — Kangal", fur="#E3C79C", dark="#4A3B33", light="#4A3B33", ear="flop", nose="#15100D", mark="mask"),
     "dog_husky": dict(name="Köpek — Husky", fur="#7C8794", dark="#59636F", light="#FFFFFF", ear="point", mark="spectacles",
@@ -207,7 +208,7 @@ def head(background: str, badge: str = "", breed: str = DEFAULT_BREED) -> Image.
     else:
         d.rounded_rectangle((226, 345, 286, 440), 30, fill=PINK)  # dil
         d.ellipse((214, 252, 298, 312), fill=nose)
-        d.ellipse((232, 262, 256, 276), fill="#6B625C")
+        d.ellipse((232, 262, 256, 276), fill="#EDB4B8" if nose == "#D4848C" else "#6B625C")
         d.line([(256, 305), (256, 345)], fill=pale, width=11)
         d.arc((186, 290, 256, 355), 20, 150, fill=pale, width=11)
         d.arc((256, 290, 326, 355), 30, 160, fill=pale, width=11)

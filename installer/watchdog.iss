@@ -1,11 +1,12 @@
-﻿#define AppVer "1.6.1"
+﻿#define AppVer "1.6.2"
 
 [Setup]
 AppId={{B6C1F2A4-7C1E-4E0B-9B5D-3F2A9C7D1E01}
 AppName=Sleeping Watchdog
 AppVersion={#AppVer}
 AppVerName=Sleeping Watchdog {#AppVer}
-AppPublisher=Watchdog
+AppPublisher=kubilay69
+AppPublisherURL=https://github.com/kubilay69/sleeping-watchdog
 DefaultDirName={autopf}\Watchdog
 DisableProgramGroupPage=yes
 DisableDirPage=yes
