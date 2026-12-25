@@ -280,8 +280,8 @@ class DiskWatcher:
         self.next = time.monotonic() + self.every
         self.check_space(time.time())
         if time.monotonic() >= self.next_health:
+            self.check_health()  # if this fails, the next poll tries again
             self.next_health = time.monotonic() + self.HEALTH_EVERY
-            self.check_health()
 
     def check_space(self, now: float) -> None:
         for drive, (free, total) in self.space().items():

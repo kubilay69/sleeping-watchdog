@@ -735,6 +735,21 @@ class DiskTest(unittest.TestCase):
         x.check_health()
         self.assertEqual(a.barks, [MEDIUM, MEDIUM, HIGH])
 
+    def test_health_retried_after_failure(self):
+        a, calls = Fake(), []
+
+        def health():
+            calls.append(1)
+            if len(calls) == 1:
+                raise TimeoutError
+            return [{"name": "D", "health": 0, "status": "OK"}]
+        x = disk.DiskWatcher(a, dict, health)
+        self.assertRaises(TimeoutError, x.poll)
+        for _ in range(2):  # the first of these tries again; after a success it waits
+            x.next = 0.0
+            x.poll()
+        self.assertEqual((len(calls), a.state.data["disk_health"]), (2, "healthy"))
+
     def test_event_provider(self):
         h = disk.disk_event_handlers()
         self.assertIsNone(h[55]({"id": 55, "provider": "Microsoft-Windows-Kernel-Processor-Power", "data": {}}))
