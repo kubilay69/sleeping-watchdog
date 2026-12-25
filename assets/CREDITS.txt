@@ -7,5 +7,15 @@ bark.wav
 bark_soft.wav
   First bark of bark.wav, shortened and made quieter. Same license (CC BY-SA 3.0).
 
-Dog icons
+meow.wav
+  Source:  Socks, the White House cat of the Clinton family. "Socks Clinton meow.wav", Wikimedia Commons,
+           released by the William J. Clinton Presidential Library & Museum
+           https://commons.wikimedia.org/wiki/File:Socks_Clinton_meow.wav
+  License: Public domain (work of the U.S. federal government)
+  Changes: two meows selected, background noise reduced, volume normalized.
+
+meow_soft.wav
+  First meow of meow.wav, made quieter. Public domain.
+
+Dog and cat artwork
   Original artwork drawn by art.py, MIT license.

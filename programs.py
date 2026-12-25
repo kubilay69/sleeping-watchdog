@@ -1,0 +1,164 @@
+"""Yeni kurulan programları ve Defender istisna listesini izler. Hiçbir şeyi değiştirmez."""
+from __future__ import annotations
+
+import os
+import re
+import time
+import winreg
+
+import analysis
+from common import HIGH, LOW, Alert
+from i18n import t
+
+HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
+READ = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+UNINSTALL = [
+    (HKLM, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM"),
+    (HKLM, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall", "HKLM32"),
+    (HKCU, r"Software\Microsoft\Windows\CurrentVersion\Uninstall", "HKCU"),
+]
+EXCLUSION_ROOTS = [r"SOFTWARE\Microsoft\Windows Defender\Exclusions",
+                   r"SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions"]
+EXCLUSION_KINDS = {"Paths": "Klasör veya dosya", "Extensions": "Dosya uzantısı", "Processes": "Çalışan program"}
+
+
+def base_name(name: str) -> str:
+    """'Git 2.51.0 (x64)' ve 'Git 2.52.0 (x64)' aynı programdır."""
+    s = re.sub(r"\(.*?\)|\b(x64|x86|64-bit|32-bit|version|s\u00fcr\u00fcm|update)\b|\bv?\d+([.\-_]\d+)*\b", " ", name.lower())
+    return " ".join(re.sub(r"[^\w+#&]+", " ", s).split()) or name.lower()
+
+
+def installed_programs() -> dict[str, dict]:
+    """'Yüklü uygulamalar'da görünen masaüstü programları (Microsoft Store uygulamaları hariç)."""
+    out = {}
+    for hive, path, label in UNINSTALL:
+        try:
+            root = winreg.OpenKey(hive, path, 0, READ)
+        except FileNotFoundError:
+            continue
+        with root:
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                try:
+                    sub = winreg.EnumKey(root, i)
+                    with winreg.OpenKey(root, sub, 0, READ) as k:
+                        def get(name, k=k):
+                            try:
+                                return winreg.QueryValueEx(k, name)[0]
+                            except OSError:
+                                return None
+                        name = str(get("DisplayName") or "").strip()
+                        if not name or get("SystemComponent") == 1 or get("ParentKeyName") or get("ReleaseType"):
+                            continue
+                        out[f"{label}\\{sub}"] = {
+                            "name": name, "version": str(get("DisplayVersion") or ""), "publisher": str(get("Publisher") or ""),
+                            "folder": str(get("InstallLocation") or "").strip('" '), "icon": str(get("DisplayIcon") or "")}
+                except OSError:
+                    continue  # okurken kaldırılmış
+    return out
+
+
+class ProgramWatcher:
+    name = "Yeni programlar"
+    setting = "watch_programs"
+
+    def __init__(self, app, read=installed_programs):
+        self.app, self.read = app, read
+        self.next = 0.0
+        self.pending: set[str] = set()
+
+    def poll(self) -> None:
+        if time.time() < self.next:
+            return
+        self.next = time.time() + 20
+        cur = self.read()
+        known = self.app.state.data.get("programs")
+        names = {base_name(p["name"]) for p in cur.values()}
+        if known is None:  # ilk çalışma: kurulu olanları öğren
+            self.app.state.set("programs", sorted(names))
+            return
+        new = {base_name(p["name"]): p for p in cur.values() if base_name(p["name"]) not in known}
+        ready = [n for n in new if n in self.pending]  # kurulum kaydı tamamlansın diye bir tur bekle
+        self.pending = set(new)
+        for n in ready[:3]:
+            self.app.raise_alert(self.describe(new[n]))
+        if len(ready) > 3:
+            self.app.raise_alert(Alert(LOW, t("Yeni program kuruldu"), t("Aynı anda {0} program daha kuruldu.", len(ready) - 3),
+                                       facts=[new[n]["name"] for n in ready[3:20]], quiet=True,
+                                       comment=t("Büyük paketler birçok parçayı birlikte kurar. Az önce bir şey "
+                                                 "kurmadıysan Ayarlar > Uygulamalar'dan bak.")))
+        keep = sorted((set(known) & names) | set(ready))
+        if keep != known:
+            self.app.state.set("programs", keep)
+
+    @staticmethod
+    def describe(p: dict) -> Alert:
+        facts = [t("Yayıncı (programın kendi beyanı): {0}", p["publisher"] or t("bildirilmedi"))]
+        if p["version"]:
+            facts.append(t("Sürüm: {0}", p["version"]))
+        if p["folder"]:
+            facts.append(t("Klasör: {0}", p["folder"]))
+        exe = os.path.expandvars(re.sub(r",\s*-?\d+$", "", p["icon"]).strip('" '))
+        comment = t("Az önce sen kurduysan sorun yok. Kurmadıysan başka bir programın yanında gelmiş olabilir; Ayarlar > "
+                    "Uygulamalar'dan kaldırabilirsin.")
+        if exe.lower().endswith(".exe") and os.path.isfile(exe):
+            info = analysis.inspect(exe)
+            facts += analysis.file_facts(info)
+            comment = f"{analysis.file_comment(info)} {comment}"
+        return Alert(LOW, t("Yeni program kuruldu"), p["name"], facts=facts, comment=comment, quiet=True)
+
+
+def defender_exclusions() -> dict[str, str] | None:
+    """{'Paths|C:\\x': 'Paths'}; okuma izni yoksa None (Windows bunu yalnızca yöneticilere gösterir)."""
+    out = {}
+    for root in EXCLUSION_ROOTS:
+        for kind in EXCLUSION_KINDS:
+            try:
+                with winreg.OpenKey(HKLM, rf"{root}\{kind}", 0, READ) as k:
+                    for i in range(winreg.QueryInfoKey(k)[1]):
+                        out[f"{kind}|{winreg.EnumValue(k, i)[0]}"] = kind
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                return None
+    return out
+
+
+def risky_exclusion(key: str) -> bool:
+    """Zararlı programların kolayca yerleşebileceği kadar geniş istisna mı?"""
+    kind, value = key.split("|", 1)
+    if kind == "Extensions":
+        return value.lower().strip("*.") in {"exe", "dll", "scr", "bat", "cmd", "ps1", "js", "vbs", "msi", "com", ""}
+    if kind != "Paths":
+        return False
+    path = os.path.expandvars(value).lower().rstrip("\\*")
+    home = os.path.expanduser("~").lower()
+    broad = {home, os.path.dirname(home), rf"{home}\downloads", rf"{home}\desktop", rf"{home}\appdata", rf"{home}\appdata\local",
+             rf"{home}\appdata\roaming", rf"{home}\appdata\local\temp"}
+    broad |= {os.environ.get(v, "").lower() for v in ("TEMP", "SystemRoot", "ProgramData", "ProgramFiles", "PUBLIC")} - {""}
+    return len(path) <= 2 or path in broad
+
+
+class ExclusionWatcher:
+    name = "Defender istisnaları"
+    setting = "watch_defender_exclusions"
+
+    def __init__(self, app, read=defender_exclusions):
+        self.app, self.read = app, read
+
+    def poll(self) -> None:
+        cur = self.read()
+        if cur is None:  # yönetici değil; karnede 'bakamadım' olarak görünür
+            return
+        known = self.app.state.data.get("defender_exclusions")
+        if known is not None:
+            for key in cur.keys() - set(known):
+                kind, value = key.split("|", 1)
+                comment = t("Defender artık burayı taramaz. Bazı oyunlar ve geliştirme araçları bunu hız için ister, ama zararlı "
+                            "programlar da saklanmak için aynısını yapar.")
+                if risky_exclusion(key):
+                    comment += " " + t("Bu istisna çok geniş: zararlı bir dosya buraya kolayca yerleşebilir.")
+                self.app.raise_alert(Alert(HIGH, t("Defender'a istisna eklendi"), value, key=f"exclusion:{key}",
+                                           facts=[t("Tür: {0}", t(EXCLUSION_KINDS[kind]))], comment=comment,
+                                           trust_key=f"exclusion:{key.lower()}", trust_label=t("Defender istisnası: {0}", value)))
+        if known is None or set(known) != set(cur):
+            self.app.state.set("defender_exclusions", sorted(cur))

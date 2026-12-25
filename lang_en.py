@@ -444,6 +444,88 @@ EN = {
     "Disk yakında bozulabileceğini bildirdi.": "The drive reported that it may fail soon.",
     "Bir sürücünün dosya sisteminde bozulma bulundu.": "Corruption was found in a drive's file system.",
 
+    # --- pets ---
+    "Köpek — Sevimli karışık": "Dog — Lovable mix", "Köpek — Golden Retriever": "Dog — Golden Retriever",
+    "Köpek — Siyah Labrador": "Dog — Black Labrador", "Köpek — Kangal": "Dog — Kangal", "Köpek — Husky": "Dog — Husky",
+    "Köpek — Alman Çoban": "Dog — German Shepherd", "Köpek — Corgi": "Dog — Corgi", "Köpek — Beagle": "Dog — Beagle",
+    "Köpek — Dalmaçyalı": "Dog — Dalmatian", "Köpek — Kaniş": "Dog — Poodle", "Köpek — Dachshund (sosis)": "Dog — Dachshund",
+    "Kedi — Tekir": "Cat — Tabby", "Kedi — Sarman": "Cat — Orange tabby", "Kedi — Siyah": "Cat — Black",
+    "Kedi — Smokin": "Cat — Tuxedo", "Kedi — Van kedisi": "Cat — Turkish Van", "Kedi — Üç renkli": "Cat — Calico",
+    "Kedi — Siyam": "Cat — Siamese", "Kedi — British Shorthair": "Cat — British Shorthair",
+    "🐶 Köpek": "🐶 Dog", "🐱 Kedi": "🐱 Cat", "Hayvan ve ırk": "Pet and breed",
+
+    # --- new programs and Defender exclusions ---
+    "Yeni programlar": "New programs", "Defender istisnaları": "Defender exclusions",
+    "Yeni program kuruldu": "New program installed",
+    "Aynı anda {0} program daha kuruldu.": "{0} more programs were installed at the same time.",
+    "Büyük paketler birçok parçayı birlikte kurar. Az önce bir şey kurmadıysan Ayarlar > Uygulamalar'dan bak.":
+        "Large packages install many parts together. If you didn't just install anything, check Settings > Apps.",
+    "Yayıncı (programın kendi beyanı): {0}": "Publisher (as claimed by the program): {0}",
+    "Sürüm: {0}": "Version: {0}",
+    "Az önce sen kurduysan sorun yok. Kurmadıysan başka bir programın yanında gelmiş olabilir; Ayarlar > Uygulamalar'dan kaldırabilirsin.":
+        "If you just installed it, all is well. If not, it may have come along with another program; you can remove it in Settings > Apps.",
+    "Tanıyorsan yapman gereken bir şey yok. Tanımıyorsan Ayarlar > Uygulamalar'dan kaldır.":
+        "If you know it, there's nothing to do. If you don't, remove it in Settings > Apps.",
+    "Defender'a istisna eklendi": "Defender exclusion added",
+    "Sen eklemediysen ciddi: Windows Güvenliği > Virüs ve tehdit koruması > Ayarları yönet > Dışlamalar'dan kaldır, sonra tam tarama yap.":
+        "If you didn't add it, it's serious: remove it in Windows Security > Virus & threat protection > Manage settings > Exclusions, then run a full scan.",
+    "Defender artık burayı taramaz. Bazı oyunlar ve geliştirme araçları bunu hız için ister, ama zararlı programlar da saklanmak için aynısını yapar.":
+        "Defender no longer scans this. Some games and developer tools ask for this to run faster, but malware does the same to hide.",
+    "Bu istisna çok geniş: zararlı bir dosya buraya kolayca yerleşebilir.":
+        "This exclusion is very broad: a malicious file could easily end up here.",
+    "Klasör veya dosya": "Folder or file", "Dosya uzantısı": "File extension", "Çalışan program": "Running program",
+    "Defender istisnası: {0}": "Defender exclusion: {0}",
+    "Yeni kurulan programları haber ver": "Tell me about newly installed programs",
+    "Sessizce bildirir, alarm çalmaz.": "A quiet notification, no alarm.",
+    "Defender istisnalarını izle": "Watch Defender exclusions",
+    "Defender'ın taramayacağı bir yer eklenirse alarm verir.": "Sounds the alarm if something is added that Defender won't scan.",
+
+    # --- security report card ---
+    "Güvenlik karnesi": "Security report card",
+    "Korumalara bakıyorum…": "Checking your protection…",
+    "Ayarı aç": "Open setting",
+    "Yalnızca bakar, hiçbir ayarı değiştirmem. Yüksek puan saldırı olmayacağı anlamına gelmez.":
+        "I only look and never change your settings. A high score doesn't mean you can't be attacked.",
+    "Güvenlik karnesi: 100 üzerinden {0}": "Security report card: {0} out of 100", " (önceki: {0})": " (last time: {0})",
+    "Bakamadım: {0}": "Couldn't check: {0}",
+    "Virüs koruması: {0}": "Virus protection: {0}", "Virüs koruması kapalı": "Virus protection is off",
+    "En önemli eksik bu. Windows Güvenliği'nden gerçek zamanlı korumayı aç.":
+        "This matters most. Turn on real-time protection in Windows Security.",
+    "Virüs tanımları güncel": "Virus definitions are up to date", "Virüs tanımları {0} günlük": "Virus definitions are {0} days old",
+    "Windows Update'i çalıştır; tanımlar onunla yenilenir.": "Run Windows Update; it refreshes the definitions.",
+    "Güvenlik duvarı açık": "Firewall is on",
+    "Güvenlik duvarı en az bir ağ türünde kapalı": "Firewall is off for at least one network type",
+    "Windows Güvenliği'nden bütün ağlar için aç.": "Turn it on for all networks in Windows Security.",
+    "Windows güncellemeleri kuruluyor": "Windows updates are being installed",
+    "{0} gündür Windows güncellemesi kurulmamış": "No Windows updates installed for {0} days",
+    "Güncellemeleri denetle ve bekleyenleri kur.": "Check for updates and install what's waiting.",
+    "Programlar yönetici olmak için izin istiyor (UAC)": "Programs must ask to become administrator (UAC)",
+    "Yönetici izni sorusu (UAC) kapalı": "The administrator prompt (UAC) is off",
+    "Kapalıyken her program sana sormadan yönetici olabilir. Kaydırıcıyı varsayılana getir.":
+        "While it's off, any program can become administrator without asking. Move the slider back to the default.",
+    "Windows diski şifreli": "The Windows drive is encrypted", "Windows diski şifreli değil": "The Windows drive isn't encrypted",
+    "Bilgisayar çalınırsa dosyaların okunabilir. Açarsan kurtarma anahtarını mutlaka başka bir yerde sakla.":
+        "If the PC is stolen, your files can be read. If you turn it on, be sure to keep the recovery key somewhere else.",
+    "Uzak Masaüstü kapalı": "Remote Desktop is off", "Uzak Masaüstü açık": "Remote Desktop is on",
+    "Kullanmıyorsan kapat; kullanıyorsan bunu görmezden gelebilirsin.": "Turn it off if you don't use it; if you do, you can ignore this.",
+    "Windows açılırken şifre soruyor": "Windows asks you to sign in", "Windows şifre sormadan açılıyor": "Windows signs in without a password",
+    "Bilgisayarı açan herkes hesabına girer. netplwiz ile şifre sormasını sağla.":
+        "Anyone who turns on the PC gets into your account. Use netplwiz to require a password.",
+    "Güvenli Önyükleme açık": "Secure Boot is on", "Güvenli Önyükleme kapalı": "Secure Boot is off",
+    "Bilgisayarın BIOS/UEFI ayarlarından açılır. Emin değilsen bilen birine sor.":
+        "It's turned on in the PC's BIOS/UEFI settings. If you're not sure, ask someone who knows.",
+    "Diskler sağlıklı": "Drives are healthy", "Windows bir diskin sağlıklı olmadığını bildiriyor": "Windows reports an unhealthy drive",
+    "Önemli dosyalarını hemen yedekle.": "Back up your important files now.",
+    "Defender'da {0} istisna var, hiçbiri çok geniş değil": "Defender has {0} exclusion(s), none of them very broad",
+    "Defender'da istisna yok": "Defender has no exclusions",
+    "Defender'da çok geniş istisna var: {0}": "Defender has a very broad exclusion: {0}",
+    "Zararlı dosyalar burada fark edilmeden durabilir. Sen eklemediysen kaldır.":
+        "Malicious files can sit there unnoticed. If you didn't add it, remove it.",
+    "Yeterince bilgi alamadım, bu yüzden puan vermiyorum.": "I couldn't get enough information, so I'm not giving a score.",
+    "Temel korumaların çok iyi durumda.": "Your basic protection is in great shape.",
+    "İyi durumda, ama birkaç eksik var.": "Good, with a few gaps.",
+    "Önemli eksikler var. Listedeki kırmızı satırlardan başla.": "There are important gaps. Start with the red lines.",
+
     # --- phone ---
     "Bot anahtarı kabul edilmedi.": "The bot token was rejected.",
     "Telegram hata verdi ({0}).": "Telegram returned an error ({0}).",

@@ -4,6 +4,7 @@ import ast
 import datetime as D
 import os
 import queue
+import re
 import string
 import sys
 import tempfile
@@ -18,12 +19,15 @@ os.environ["WATCHDOG_DATA_DIR"] = str(TMP)
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import analysis  # noqa: E402
+import art  # noqa: E402
 import audio  # noqa: E402
+import card  # noqa: E402
 import disk  # noqa: E402
 import guards  # noqa: E402
 import i18n  # noqa: E402
 import pause  # noqa: E402
 import phone  # noqa: E402
+import programs  # noqa: E402
 import psutil  # noqa: E402
 import settings  # noqa: E402
 import watchdog as w  # noqa: E402
@@ -40,6 +44,7 @@ class Fake(w.Watchdog):
         w.STATE_FILE.unlink(missing_ok=True)
         self.cfg = dict(w.DEFAULT_CONFIG)
         i18n.set_language("tr")
+        i18n.set_pet("dog")
         self.state = w.State()
         self.own_ips = {"127.0.0.1", "-"}
         self.log_error, self.trap_alarm, self.problems = w.log_error, False, {}
@@ -236,7 +241,7 @@ class Settings(unittest.TestCase):
         a = Fake()
         a.cfg = w.load_config()
         self.assertFalse(w.dog_is_named())
-        a.name_dog("Pamuk")
+        a.adopt("Pamuk", "cat_van", "tr")
         self.assertTrue(w.dog_is_named())
         self.assertEqual(w.load_config()["dog_name"], "Pamuk")
 
@@ -250,12 +255,27 @@ class Settings(unittest.TestCase):
 
 
 TURKISH = set("çğışÇĞİŞ")
-MODULES = ("watchdog", "guards", "disk", "analysis", "phone", "pause", "settings", "common")
+MODULES = ("watchdog", "guards", "disk", "analysis", "phone", "pause", "settings", "common", "art", "card", "programs")
 
 
 class Translation(unittest.TestCase):
     def tearDown(self):
         i18n.set_language("tr")
+        i18n.set_pet("dog")
+
+    def test_cat_never_barks(self):
+        """Köpekten söz eden her metnin kedi karşılığı olmalı (ırk adları hariç)."""
+        dog = re.compile(r"köpe|havla|\bhav\b|🐶|🐕|\bdogs?\b|\bbark|woof|watchdog", re.I)
+        fine = {"Watchdog başladı", "🐶 Köpek"} | {b["name"] for b in art.BREEDS.values()}
+        need = {k for k, v in i18n.EN.items() if (dog.search(k) or dog.search(v)) and k not in fine}
+        for lang, texts in i18n.CAT.items():
+            self.assertEqual(need ^ set(texts), set())
+            self.assertEqual([v for v in texts.values() if dog.search(v)], [])
+            for k, v in texts.items():
+                self.assertEqual(*(sorted(f[1] for f in string.Formatter().parse(x) if f[1]) for x in (k, v)))
+        i18n.set_pet("cat")
+        self.assertEqual(i18n.t("Köpek yeniden başlatıldı"), "Kedi yeniden başlatıldı")
+        self.assertIn("errors.log", w.advice_for(i18n.t("Köpek yeniden başlatıldı")))
 
     def test_catalog(self):
         """Yer tutucular aynı mı, İngilizce metinde Türkçe kalmış mı?"""
@@ -266,7 +286,7 @@ class Translation(unittest.TestCase):
 
     def test_every_text_is_translated(self):
         """Kodda Türkçe karakter içeren her metin sözlükte olmalı (açıklama ve test çıktıları hariç)."""
-        internal = {"yöneticiler", "uzak masaüstü kullanıcıları", "portu açıldı", "disk okunamadı", "görevler okunamadı",
+        internal = {"yöneticiler", "uzak masaüstü kullanıcıları", "portu açıldı", "disk okunamadı", "programlar okunamadı", "— her şey sakin", "görevler okunamadı",
                     "aygıtlar okunamadı", "imza okunamadı", "Köpük", "Türkçe", "Başlangıç klasörü\\"}
         prefixes = {k for k, _ in w.ADVICE + w.COMMENTS}
         missing = []
@@ -309,6 +329,9 @@ class Translation(unittest.TestCase):
         a.raise_alert(task.describe("\\T", ["powershell.exe x"], guards.task_meta(xml("a")), True))
         a.state.data["usb_seen"] = []
         guards.UsbWatcher(a, lambda: {"usb-disk:B": ("USB bellek veya disk", "K")}).poll()
+        a.raise_alert(programs.ProgramWatcher.describe({"name": "P", "publisher": "", "version": "1", "folder": "", "icon": EDGE}))
+        a.state.data["defender_exclusions"] = []
+        programs.ExclusionWatcher(a, lambda: {"Extensions|exe": "Extensions"}).poll()
         a.write_log(Alert(MEDIUM, "x"))
         a._weekly_report()
         self.assertGreater(len(a.raised), 20)
@@ -341,7 +364,18 @@ class Translation(unittest.TestCase):
                     win._trusted_window()
                     win._phone_window()
                     win._welcome_window()
+                    win.welcome.change("breed", "cat_van")
+                    cat = win.welcome.title()
+                    win.welcome.change("language", "en" if lang == "tr" else "tr")
+                    if win.welcome.title() == cat:
+                        raise AssertionError("dil değişmedi")
+                    win.welcome.change("language", lang)
+                    win.welcome.finish("")
+                    card_box = win._dialog("x")
+                    win.draw_card(card_box, *card.grade({"rt": False, "uac": 0, "bl": 2, "autologon": "1", "secureboot": 0,
+                                                         "rdp_deny": 0, "days": 99, "firewall": [0, 1, 1], "exclusions": {}}))
                     s = win.settings
+                    s.vars["breed"].set(i18n.t(art.BREEDS["cat_black"]["name"]))
                     out.put((texts(win.root) + [win.text.get("1.0", "end")], hasattr(s, "home") and hasattr(s, "phone")))
                 except Exception as e:
                     out.put((repr(e), False))
@@ -355,6 +389,7 @@ class Translation(unittest.TestCase):
             win.close()
             time.sleep(.5)
             self.assertTrue(complete, found)
+            self.assertEqual((a.dog, a.cfg["breed"]), ({"tr": "Pamuk", "en": "Socks"}[lang], "cat_van"))
             if lang == "en":
                 self.assertEqual([x for x in found if TURKISH & set(x) and x != "Türkçe"], [])
 
@@ -383,6 +418,113 @@ class Translation(unittest.TestCase):
         a.cfg["ransomware_trap"] = False
         t.poll()
         self.assertEqual((a.raised, list(d.iterdir())), ([], []))
+
+
+class Pets(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_pet("dog")
+
+    def test_every_breed_draws(self):
+        looks = set()
+        for b in art.BREEDS:
+            pet = art.icons(b)
+            self.assertEqual({x.size for x in [*pet["frames"], pet["alert"], pet["sick"]]}, {(64, 64)})
+            looks.add(pet["alert"].tobytes() + pet["frames"][3].tobytes())
+        self.assertEqual(len(looks), len(art.BREEDS))
+
+    def test_switching_pet(self):
+        a = Fake()
+        a.cfg = w.load_config()
+        a.apply_settings({"breed": "cat_tuxedo"})
+        self.assertIn("Miyav!", i18n.t("Hav hav! Ben {0}, nöbetteyim.", "X"))
+        self.assertIs(a.img_alert, a._pets["cat_tuxedo"]["alert"])
+        self.assertEqual(w.load_config()["breed"], "cat_tuxedo")
+        played = []
+        old, w.winsound.PlaySound = w.winsound.PlaySound, lambda p, f: played.append(Path(p).name)
+        try:
+            a.cfg.update(force_sound=False, night_mode=False)
+            w.Watchdog.bark(a, HIGH)
+            a.last_bark = 0
+            w.Watchdog.bark(a, MEDIUM)
+        finally:
+            w.winsound.PlaySound = old
+        self.assertEqual(played, ["meow.wav", "meow_soft.wav"])
+        self.assertTrue(all((w.ASSET_DIR / x).exists() for x in played))
+        w.CONFIG_FILE.write_text('{"breed": ["bozuk"]}', encoding="utf-8")
+        self.assertEqual(w.load_config()["breed"], art.DEFAULT_BREED)
+        w.CONFIG_FILE.unlink()
+
+
+class Programs(unittest.TestCase):
+    @staticmethod
+    def prog(name, icon=""):
+        return {"name": name, "version": "1", "publisher": "P", "folder": "", "icon": icon}
+
+    def test_new_program(self):
+        a, cur = Fake(), {"k1": self.prog("Git 2.51.0 (x64)")}
+        x = programs.ProgramWatcher(a, lambda: dict(cur))
+
+        def poll(n=1):
+            for _ in range(n):
+                x.next = 0
+                x.poll()
+        poll(3)
+        self.assertEqual(a.raised, [])  # ilk turda öğrenir
+        cur.clear()
+        cur["k2"] = self.prog("Git 2.52.0 (x64)")
+        poll(3)
+        self.assertEqual(a.raised, [])  # güncelleme yeni program sayılmaz
+        cur["k3"] = self.prog("Eclipse Temurin JDK", EDGE + ",0")
+        poll()
+        self.assertEqual(a.raised, [])  # kurulum bitsin diye bir tur bekler
+        poll(3)
+        self.assertEqual([r.detail for r in a.raised], ["Eclipse Temurin JDK"])
+        r = a.raised[0]
+        self.assertTrue(r.quiet and any("Microsoft" in f for f in r.facts), r.facts)
+        self.assertEqual((a.barks, a.unseen), ([], 0))
+        for i in range(30):
+            cur[f"s{i}"] = self.prog(f"Paket parça{'abcdefghijklmnopqrstuvwxyzABCD'[i] * 3}")
+        poll(3)
+        self.assertLessEqual(len(a.raised), 5)
+
+    def test_real_programs(self):
+        self.assertGreater(len(programs.installed_programs()), 5)
+
+    def test_exclusions(self):
+        a, cur = Fake(), {"Paths|C:\\Oyun": "Paths"}
+        x = programs.ExclusionWatcher(a, lambda: cur)
+        x.poll()
+        self.assertEqual(a.raised, [])
+        cur = {**cur, "Extensions|.exe": "Extensions"}
+        x.poll()
+        x.poll()
+        self.assertEqual([(r.severity, r.detail) for r in a.raised], [(HIGH, ".exe")])
+        self.assertIn("çok geniş", a.raised[0].comment)
+        cur = None  # okunamazsa ne unutur ne havlar
+        x.poll()
+        self.assertEqual(len(a.raised), 1)
+        self.assertTrue(programs.risky_exclusion("Paths|C:\\") and programs.risky_exclusion("Paths|%TEMP%\\*"))
+        self.assertFalse(programs.risky_exclusion("Paths|C:\\Oyun") or programs.risky_exclusion("Processes|a.exe"))
+
+
+class Card(unittest.TestCase):
+    GOOD = {"rt": True, "age": 0, "av": ["Windows Defender"], "fwp": [], "firewall": [1, 1, 1], "days": 5, "uac": 1, "bl": 1,
+            "rdp_deny": 1, "autologon": "0", "secureboot": 1, "health": "sağlıklı", "exclusions": {}}
+
+    def test_grades(self):
+        score, items = card.grade(self.GOOD)
+        self.assertEqual((score, [i.text for i in items if i.fix]), (100, []))
+        worse, items = card.grade({**self.GOOD, "rt": False, "firewall": [1, 0, 1]})
+        self.assertLess(worse, 70)
+        self.assertEqual(sum(i.ok is False for i in items), 2)
+        self.assertEqual(card.grade({**self.GOOD, "rt": False, "av": ["Başka AV"]})[0], 100)
+        self.assertEqual(card.grade({**self.GOOD, "bl": None, "uac": None})[0], 100)  # bilinmeyen puanı düşürmez
+        self.assertIsNone(card.grade({})[0])  # bilgi yoksa puan uydurma
+
+    def test_real_pc(self):
+        score, items = card.grade(card.collect())
+        self.assertIsInstance(score, int)
+        self.assertGreater(sum(i.ok is not None for i in items), 6)
 
 
 class Tasks(unittest.TestCase):

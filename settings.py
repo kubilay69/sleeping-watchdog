@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ipaddress
 
+import art
+from art import BREEDS
 from i18n import LANGUAGES, t
 
 # (anahtar, tür, etiket, açıklama) — tür: bool, (en az, en çok) sayı aralığı, "text" veya "list"
@@ -19,6 +21,9 @@ TABS = [
     ("Nöbetçiler", [
         ("watch_scheduled_tasks", bool, "Yeni zamanlanmış görevleri izle", ""),
         ("watch_usb", bool, "Takılan USB aygıtlarını izle", ""),
+        ("watch_programs", bool, "Yeni kurulan programları haber ver", "Sessizce bildirir, alarm çalmaz."),
+        ("watch_defender_exclusions", bool, "Defender istisnalarını izle",
+         "Defender'ın taramayacağı bir yer eklenirse alarm verir."),
         ("ransomware_trap", bool, "Fidye yazılımı tuzağı",
          "Belgeler'e tuzak dosyaları koyar. Kapatınca değişmemiş tuzak dosyalarını kaldırır."),
     ]),
@@ -43,6 +48,7 @@ TABS = [
     ]),
     ("Görünüm", [
         ("language", LANGUAGES, "Dil", ""),
+        ("breed", {k: v["name"] for k, v in BREEDS.items()}, "Hayvan ve ırk", ""),
         ("dog_name", "text", "Köpeğin adı", ""),
         ("animate", bool, "Uyurken hafif animasyon", ""),
     ]),
@@ -57,7 +63,7 @@ def to_form(key: str, value):
     if kind is bool:
         return bool(value)
     if isinstance(kind, dict):
-        return kind.get(value, kind["auto"])
+        return str(t(kind.get(value, next(iter(kind.values())))))
     if kind == "list":
         return ", ".join(map(str, value))
     if key in PERCENT:
@@ -74,7 +80,7 @@ def validate(form: dict) -> tuple[dict, list[str]]:
         if kind is bool:
             clean[key] = bool(value)
         elif isinstance(kind, dict):  # etiket veya kod
-            clean[key] = next((c for c, name in kind.items() if value in (c, name)), "auto")
+            clean[key] = next((c for c, name in kind.items() if value in (c, name, t(name))), next(iter(kind)))
         elif kind == "text":
             text = " ".join(str(value).split())
             if 1 <= len(text) <= 20:
@@ -132,7 +138,7 @@ class SettingsWindow:
                     var = tk.StringVar(w, value)
                     tk.Label(tab, text=label, font=font, anchor="w").grid(row=row, column=0, sticky="w", padx=4, pady=(6, 0))
                     if isinstance(kind, dict):
-                        ttk.Combobox(tab, textvariable=var, values=list(kind.values()), state="readonly", width=24,
+                        ttk.Combobox(tab, textvariable=var, values=[str(t(x)) for x in kind.values()], state="readonly", width=30,
                                      font=font).grid(row=row, column=1, sticky="e", pady=(6, 0))
                     elif isinstance(kind, tuple):
                         tk.Spinbox(tab, from_=kind[0], to=kind[1], textvariable=var, width=6, font=font).grid(
@@ -160,6 +166,11 @@ class SettingsWindow:
                 bar.grid(row=row, column=1, sticky="e", pady=(12, 0))
                 tk.Button(bar, text=t("Telefon…"), font=small, command=parent._phone_window).pack(side="left", padx=4)
                 tk.Button(bar, text=t("Tanıdıklar…"), font=small, command=parent._trusted_window).pack(side="left")
+            elif title == "Görünüm":
+                self.preview = tk.Label(tab)
+                self.preview.grid(row=row, column=0, columnspan=2, pady=(14, 0))
+                self.vars["breed"].trace_add("write", lambda *_: self._show_pet())
+                self._show_pet()
         self.msg = tk.Label(w, font=font, justify="left", wraplength=560, anchor="w")
         self.msg.pack(fill="x", padx=14)
         bar = tk.Frame(w, pady=10)
@@ -167,6 +178,11 @@ class SettingsWindow:
         tk.Button(bar, text=t("  Kaydet  "), font=("Segoe UI", 10, "bold"), command=self.save).pack(side="right")
         tk.Button(bar, text=t("Kapat"), font=font, command=w.destroy).pack(side="right", padx=8)
         self._refresh()
+
+    def _show_pet(self) -> None:
+        breed = validate({"breed": self.vars["breed"].get()})[0]["breed"]
+        self.photo = self.parent.pet_photo(self.win, breed, 110)
+        self.preview.config(image=self.photo)
 
     def _refresh(self) -> None:
         if not self.win.winfo_exists():
@@ -180,7 +196,7 @@ class SettingsWindow:
 
     def save(self) -> bool:
         clean, errors = validate({k: v.get() for k, v in self.vars.items()})
-        language = self.app.cfg["language"]
+        look = self.app.cfg["language"], art.kind(self.app.cfg["breed"])
         if not errors:
             try:
                 self.app.apply_settings(clean)
@@ -189,7 +205,7 @@ class SettingsWindow:
         if errors:
             self.msg.config(text="\n".join(errors), fg="#d93025")
             return False
-        if self.app.cfg["language"] != language:  # pencereyi yeni dilde yeniden aç
+        if (self.app.cfg["language"], art.kind(self.app.cfg["breed"])) != look:  # metinler değişti: pencereyi yeniden aç
             self.win.destroy()
             self.parent.cmds.put("settings")
             return True

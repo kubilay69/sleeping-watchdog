@@ -39,11 +39,13 @@ from PIL import Image
 import analysis
 import art
 import audio
+import card
 import disk
 import guards
 import i18n
 import pause
 import phone
+import programs
 import settings
 from common import CREATE_NO_WINDOW, HIGH, LOW, MEDIUM, Alert, sev_name
 from i18n import t
@@ -76,6 +78,7 @@ DEFAULT_CONFIG = {
     "local_failed_logon_threshold": 5,
     "open_window_on_high_alert": True,
     "dog_name": "Köpük",
+    "breed": art.DEFAULT_BREED,
     "language": "auto",
     "animate": True,
     "force_sound": True,
@@ -89,6 +92,8 @@ DEFAULT_CONFIG = {
     "ransomware_trap": True,
     "watch_files": True,
     "file_change_threshold": 40,
+    "watch_programs": True,
+    "watch_defender_exclusions": True,
     "watch_disk_writes": True,
     "heavy_write_gb": 5,
     "watch_disk_health": True,
@@ -134,9 +139,14 @@ def load_config() -> dict:
             clean, errors = {}, ["?"]
         cfg[key] = DEFAULT_CONFIG[key] if errors else clean[key]
     i18n.set_language(cfg["language"])
-    if not dog_is_named() and i18n.language() != "tr":
-        cfg["dog_name"] = "Buddy"
+    i18n.set_pet(art.kind(cfg["breed"]))
+    if not dog_is_named():
+        cfg["dog_name"] = default_name(cfg["breed"])
     return cfg
+
+
+def default_name(breed: str) -> str:
+    return {"tr": {"dog": "Köpük", "cat": "Pamuk"}, "en": {"dog": "Buddy", "cat": "Socks"}}[i18n.language()][art.kind(breed)]
 
 
 def dog_is_named() -> bool:
@@ -221,6 +231,9 @@ ADVICE = [
      "belgelerinin açılıp açılmadığına bak. Açılmıyorlarsa bilgisayarı kapat ve yardım al."),
     ("USB takıldı", "Kendin taktıysan \"Bunu tanıyorum\"a bas, bir daha havlamam. Takmadıysan aygıtı çıkar."),
     ("Ev ağına yeni cihaz", "Evdekilere yeni bir cihaz bağlayıp bağlamadıklarını sor."),
+    ("Yeni program kuruldu", "Tanıyorsan yapman gereken bir şey yok. Tanımıyorsan Ayarlar > Uygulamalar'dan kaldır."),
+    ("Defender'a istisna eklendi", "Sen eklemediysen ciddi: Windows Güvenliği > Virüs ve tehdit koruması > Ayarları yönet > "
+                                   "Dışlamalar'dan kaldır, sonra tam tarama yap."),
     ("Köpek yeniden başlatıldı", "Bir kez olduysa önemli değil. Sık oluyorsa errors.log dosyasına bakmak gerekir."),
     ("Belgelerin bozuluyor olabilir", "Acele et: Wi-Fi'ı kapat, harici diskleri çıkar, birkaç belgeni açmayı dene. "
      "Açılmıyorlarsa bilgisayarı kapat ve yardım al."),
@@ -330,20 +343,21 @@ def sid_to_name(sid: str) -> str:
 # Görseller ve ses
 # --------------------------------------------------------------------------
 
-SLEEP_FRAMES = [f"sleep_{i}.png" for i in range(4)]
+SOUNDS = {"dog": ("bark.wav", "bark_soft.wav"), "cat": ("meow.wav", "meow_soft.wav")}  # (normal, kısık)
 
 
-def make_soft_bark() -> None:
-    """bark.wav'ın ilk havlamasını kısık sesle ayrı bir dosyaya yazar."""
+def make_soft(kind: str) -> None:
+    """Sesin ilk havlamasını/miyavını kısık olarak ayrı bir dosyaya yazar."""
     import array
-    with wave.open(str(ASSET_DIR / "bark.wav"), "rb") as r:
+    loud, soft = SOUNDS[kind]
+    with wave.open(str(ASSET_DIR / loud), "rb") as r:
         par = r.getparams()
-        n = int(par.framerate * 0.62)
+        n = int(par.framerate * (0.62 if kind == "dog" else 1.0))
         a = array.array("h", r.readframes(n))
     fade = int(par.framerate * 0.08) * par.nchannels
     for i in range(len(a)):
         a[i] = int(a[i] * 0.4 * min(1.0, (len(a) - i) / fade))
-    with wave.open(str(ASSET_DIR / "bark_soft.wav"), "wb") as w:
+    with wave.open(str(ASSET_DIR / soft), "wb") as w:
         w.setparams(par)
         w.writeframes(a.tobytes())
 
@@ -413,7 +427,7 @@ def promote_tray_icon(state: "State") -> bool:
                         tip = winreg.QueryValueEx(sk, "InitialTooltip")[0]
                     except OSError:
                         continue
-                    if str(tip).startswith(("Watchdog", "Köpük")):
+                    if str(tip).startswith(("Watchdog", "Köpük")) or str(tip).endswith(("— her şey sakin", "— all quiet")):
                         winreg.SetValueEx(sk, "IsPromoted", 0, winreg.REG_DWORD, 1)
                         state.data["tray_promoted"] = True
                         state.save()
@@ -429,10 +443,9 @@ def ensure_assets() -> None:
     ASSET_DIR.mkdir(exist_ok=True)
     if not (ASSET_DIR / "bark.wav").exists():
         make_bark(ASSET_DIR / "bark.wav")
-    if not all((ASSET_DIR / n).exists() for n in SLEEP_FRAMES + ["alert.png", "sick.png"]):
-        art.write_all(ASSET_DIR)
-    if not (ASSET_DIR / "bark_soft.wav").exists():
-        make_soft_bark()
+    for kind, (_, soft) in SOUNDS.items():
+        if not (ASSET_DIR / soft).exists():
+            make_soft(kind)
 
 
 # --------------------------------------------------------------------------
@@ -1093,7 +1106,7 @@ class AlertWindow:
         root.geometry(f"{int(root.winfo_fpixels('6.8i'))}x{int(root.winfo_fpixels('6i'))}")
         root.minsize(420, 300)
         try:
-            self._icon = tk.PhotoImage(file=str(ASSET_DIR / "alert.png"))
+            self._icon = self.pet_photo(root, self.app.cfg["breed"], 64)
             root.iconphoto(True, self._icon)
         except Exception:
             pass
@@ -1132,7 +1145,9 @@ class AlertWindow:
         self.settings_button = tk.Button(bar, text=t("Ayarlar"), command=self._settings_window)
         self.settings_button.pack(side="left", padx=(0, 6))
         self.log_button = tk.Button(bar, text=t("Günlük dosyasını aç"), command=self.app.open_log)
-        self.log_button.pack(side="left")
+        self.log_button.pack(side="left", padx=(0, 6))
+        self.card_button = tk.Button(bar, text=t("Güvenlik karnesi"), command=self._card_window)
+        self.card_button.pack(side="left")
 
         root.after(200, self._pump)
         root.mainloop()
@@ -1155,12 +1170,17 @@ class AlertWindow:
                     self._trusted_window()
                 elif c == "settings":
                     self._settings_window()
+                elif c == "card":
+                    self._card_window()
                 elif c == "welcome":
                     self._welcome_window()
                 elif c == "renamed":
                     self.root.title(t("{0} — Uyarılar", self.dog))
                     self.log_button.config(text=t("Günlük dosyasını aç"))
                     self.settings_button.config(text=t("Ayarlar"))
+                    self.card_button.config(text=t("Güvenlik karnesi"))
+                    self._icon = self.pet_photo(self.root, self.app.cfg["breed"], 64)
+                    self.root.iconphoto(True, self._icon)
                     self.ok_button.config(text=t("  Tamam, gördüm — {0} uyusun  ", self.dog))
                     self._fill()
                 elif c == "phone":
@@ -1242,37 +1262,147 @@ class AlertWindow:
         w.after(400, lambda: w.attributes("-topmost", False))
         return w
 
-    def _welcome_window(self) -> None:
-        """İlk açılış: köpeğe isim verilir."""
-        tk, w = self.tk, self._dialog(t("Hoş geldin"))
-        w.title(t("Yeni köpeğin geldi!"))
-        w.resizable(False, False)
+    def pet_photo(self, master, breed: str, size: int):
         from PIL import ImageTk
-        w.photo = ImageTk.PhotoImage(art.head("#2F6FDE").resize((128, 128), Image.LANCZOS), master=w)
-        tk.Label(w, image=w.photo).pack(pady=(16, 6))
-        tk.Label(w, text=t("Merhaba! Bilgisayarının yeni bekçi köpeğiyim."), font=("Segoe UI", 13, "bold")).pack(padx=30)
-        tk.Label(w, text=t("Görev çubuğunda uyurum, şüpheli bir şey olursa havlarım.\nBana ne isim verirsin? Kendi "
-                           "köpeğinin adı da olur."), font=("Segoe UI", 10)).pack(padx=30, pady=8)
-        entry = tk.Entry(w, font=("Segoe UI", 14), justify="center", width=20)
-        entry.pack(pady=4)
-        msg = tk.Label(w, font=("Segoe UI", 9), fg="#d93025")
-        msg.pack()
+        return ImageTk.PhotoImage(art.small(art.head("#2F6FDE", breed=breed), size), master=master)
+
+    def _welcome_window(self) -> None:
+        """İlk açılış: dil, hayvan, ırk ve isim seçilir."""
+        tk, w = self.tk, self._dialog(t("Hoş geldin"))
+        from tkinter import ttk
+        w.resizable(False, False)
+        choice = {"language": i18n.language(), "breed": self.app.cfg["breed"], "name": ""}
+        body = None
+
+        def names(kind: str) -> dict[str, str]:
+            return {b: t(v["name"]).split(" — ", 1)[1] for b, v in art.BREEDS.items() if art.kind(b) == kind}
 
         def finish(name: str) -> None:
+            name = name.strip() or default_name(choice["breed"])
             clean, errors = settings.validate({"dog_name": name})
             if errors:
-                msg.config(text=errors[0])
+                w.msg.config(text=errors[0])
                 return
             try:
-                self.app.name_dog(clean["dog_name"])
+                self.app.adopt(clean["dog_name"], choice["breed"], choice["language"])
             except OSError as e:
-                msg.config(text=t("Kaydedemedim: {0}", e.strerror))
+                w.msg.config(text=t("Kaydedemedim: {0}", e.strerror))
                 return
             w.destroy()
-        tk.Button(w, text=t("  Nöbete başla  "), font=("Segoe UI", 11, "bold"), command=lambda: finish(entry.get())).pack(pady=(4, 16))
-        entry.bind("<Return>", lambda _: finish(entry.get()))
-        w.protocol("WM_DELETE_WINDOW", lambda: finish(self.dog))  # isim vermeden kapatırsa varsayılan ad kalır
-        w.after(500, entry.focus_force)
+
+        def change(key: str, value: str) -> None:
+            choice["name"] = w.entry.get()
+            choice[key] = value
+            i18n.set_language(choice["language"])
+            i18n.set_pet(art.kind(choice["breed"]))
+            draw()
+
+        def draw() -> None:
+            nonlocal body
+            if body:
+                body.destroy()
+            kind, font = art.kind(choice["breed"]), ("Segoe UI", 10)
+            w.title(t("Yeni köpeğin geldi!"))
+            body = tk.Frame(w)
+            body.pack(padx=30, pady=(10, 16))
+            row = tk.Frame(body)
+            row.pack(anchor="e")
+            for code in ("en", "tr"):
+                tk.Button(row, text=i18n.LANGUAGES[code], font=("Segoe UI", 9), relief="sunken" if code == choice["language"] else "raised",
+                          command=lambda c=code: change("language", c)).pack(side="left", padx=2)
+            w.photo = self.pet_photo(w, choice["breed"], 128)
+            tk.Label(body, image=w.photo).pack(pady=(4, 6))
+            tk.Label(body, text=t("Merhaba! Bilgisayarının yeni bekçi köpeğiyim."), font=("Segoe UI", 13, "bold")).pack()
+            tk.Label(body, text=t("Görev çubuğunda uyurum, şüpheli bir şey olursa havlarım.\nBana ne isim verirsin? Kendi "
+                                  "köpeğinin adı da olur."), font=font).pack(pady=8)
+            row = tk.Frame(body)
+            row.pack(pady=(0, 8))
+            for k, label in (("dog", t("🐶 Köpek")), ("cat", t("🐱 Kedi"))):
+                tk.Button(row, text=label, font=("Segoe UI", 11), width=9, relief="sunken" if k == kind else "raised",
+                          command=lambda k=k: change("breed", next(iter(names(k))))).pack(side="left", padx=3)
+            breeds = names(kind)
+            w.breed = ttk.Combobox(row, values=list(breeds.values()), state="readonly", width=24, font=font)
+            w.breed.set(breeds[choice["breed"]])
+            w.breed.bind("<<ComboboxSelected>>", lambda _: change("breed", list(breeds)[w.breed.current()]))
+            w.breed.pack(side="left", padx=(10, 0))
+            w.entry = tk.Entry(body, font=("Segoe UI", 14), justify="center", width=20)
+            w.entry.insert(0, choice["name"])
+            w.entry.pack(pady=4)
+            w.entry.bind("<Return>", lambda _: finish(w.entry.get()))
+            w.msg = tk.Label(body, font=("Segoe UI", 9), fg="#d93025")
+            w.msg.pack()
+            tk.Button(body, text=t("  Nöbete başla  "), font=("Segoe UI", 11, "bold"),
+                      command=lambda: finish(w.entry.get())).pack()
+            w.entry.focus_set()
+        draw()
+        self.welcome, w.change, w.finish = w, change, finish
+        w.protocol("WM_DELETE_WINDOW", lambda: finish(""))  # isim vermeden kapatırsa varsayılan ad kalır
+        w.after(500, w.focus_force)
+
+    def _card_window(self) -> None:
+        """Güvenlik karnesi; bilgiler arka planda toplanır."""
+        tk, w = self.tk, self._dialog(t("Güvenlik karnesi"))
+        w.resizable(False, False)
+        body = tk.Frame(w, padx=20, pady=14)
+        body.pack()
+        wait = tk.Label(body, text=t("Korumalara bakıyorum…"), font=("Segoe UI", 11), padx=80, pady=40)
+        wait.pack()
+        result: queue.Queue = queue.Queue()
+
+        def work() -> None:
+            try:
+                result.put(card.grade(card.collect(self.app.state.data.get("disk_health", "bilinmiyor"))))
+            except Exception:
+                log_error("card")
+                result.put((None, []))
+        threading.Thread(target=work, daemon=True).start()
+
+        def ready() -> None:
+            if not w.winfo_exists():
+                return
+            try:
+                score, items = result.get_nowait()
+            except queue.Empty:
+                w.after(200, ready)
+                return
+            wait.destroy()
+            self.draw_card(body, score, items)
+        w.after(200, ready)
+
+    def draw_card(self, body, score, items) -> None:
+        tk = self.tk
+        top = tk.Frame(body)
+        top.pack(fill="x")
+        c = tk.Canvas(top, width=120, height=120, highlightthickness=0)
+        c.pack(side="left")
+        c.create_oval(5, 5, 115, 115, fill=card.color(score), width=0)
+        c.create_text(60, 54, text="?" if score is None else score, fill="white", font=("Segoe UI", 28, "bold"))
+        c.create_text(60, 87, text="/ 100", fill="white", font=("Segoe UI", 10))
+        tk.Label(top, text=card.verdict(score), font=("Segoe UI", 13, "bold"), wraplength=400, justify="left",
+                 padx=16).pack(side="left")
+        for i in sorted(items, key=lambda i: (i.ok is not False, i.ok is None, -i.weight)):
+            row = tk.Frame(body)
+            row.pack(fill="x", pady=(8, 0))
+            mark, col = ("✗", "#d93025") if i.ok is False else ("✓", "#1e8e3e") if i.ok else ("–", "#888888")
+            tk.Label(row, text=mark, fg=col, font=("Segoe UI", 12, "bold"), width=2).pack(side="left", anchor="n")
+            if i.link and i.ok is False:
+                tk.Button(row, text=t("Ayarı aç"), font=("Segoe UI", 9), cursor="hand2",
+                          command=lambda u=i.link: self._open_setting(u)).pack(side="right", anchor="n", padx=(12, 0))
+            text = tk.Frame(row)
+            text.pack(side="left", fill="x")
+            tk.Label(text, text=i.text, font=("Segoe UI", 10, "bold" if i.ok is False else "normal"), wraplength=440,
+                     justify="left").pack(anchor="w")
+            if i.fix:
+                tk.Label(text, text=i.fix, font=("Segoe UI", 9), fg="#555555", wraplength=440, justify="left").pack(anchor="w")
+        tk.Label(body, text=t("Yalnızca bakar, hiçbir ayarı değiştirmem. Yüksek puan saldırı olmayacağı anlamına gelmez."),
+                 font=("Segoe UI", 9), fg="#777777", wraplength=540, justify="left").pack(anchor="w", pady=(14, 0))
+
+    @staticmethod
+    def _open_setting(link: str) -> None:
+        try:
+            os.startfile(link)
+        except OSError:
+            log_error("open-setting")
 
     def _settings_window(self) -> None:
         if self.settings and self.settings.win.winfo_exists():
@@ -1386,10 +1516,7 @@ class Watchdog:
         self.log_error = log_error
         self.trap_alarm = False
         self.problems: dict[str, str] = {}  # çalışmayan nöbetçiler
-        self.img_frames = [Image.open(ASSET_DIR / n) for n in SLEEP_FRAMES]
-        self.img_sleep = self.img_frames[-1]
-        self.img_alert = Image.open(ASSET_DIR / "alert.png")
-        self.img_sick = Image.open(ASSET_DIR / "sick.png")
+        self.load_pet()
         self.admin = is_admin()
 
         sec = SecurityRules(self)
@@ -1403,6 +1530,7 @@ class Watchdog:
         ]
         self.watchers += [guards.TaskWatcher(self), guards.UsbWatcher(self), disk.FileWatcher(self),
                           disk.WriteWatcher(self), disk.DiskWatcher(self)]
+        self.watchers += [programs.ProgramWatcher(self), programs.ExclusionWatcher(self)]
         self.lan = guards.LanWatcher(self)
         self.watchers.append(self.lan)
         self.phone = phone.Phone(DATA_DIR / "telegram.json", os.environ.get("COMPUTERNAME", "bilgisayar"),
@@ -1417,6 +1545,17 @@ class Watchdog:
     def dog(self) -> str:
         return self.cfg["dog_name"]
 
+    _pets: dict[str, dict] = {}  # simgeler saklanır: DogIcon tutamaçları görüntünün kimliğiyle eşleşir
+
+    def load_pet(self) -> None:
+        breed = self.cfg["breed"]
+        i18n.set_pet(art.kind(breed))
+        if breed not in self._pets:
+            self._pets[breed] = art.icons(breed)
+        pet = self._pets[breed]
+        self.img_frames, self.img_alert, self.img_sick = pet["frames"], pet["alert"], pet["sick"]
+        self.img_sleep = self.img_frames[-1]
+
     def apply_settings(self, new: dict) -> None:
         """Ayarları kaydeder ve hemen uygular; değişenleri günlüğe yazar."""
         changed = {k: v for k, v in new.items() if self.cfg.get(k) != v}
@@ -1426,17 +1565,23 @@ class Watchdog:
         self.cfg.update(changed)
         if "language" in changed:
             i18n.set_language(changed["language"])
+        if "breed" in changed:
+            self.load_pet()
         self.write_log(Alert(LOW, t("Ayarlar değiştirildi"), ", ".join(
             f"{t(settings.FIELDS[k][2])}: {settings.to_form(k, v)}".replace("True", t("açık")).replace("False", t("kapalı"))
             for k, v in changed.items())))
         self.refresh_icon()
         self.icon.update_menu()
-        if {"dog_name", "language"} & set(changed):
+        if {"dog_name", "language", "breed"} & set(changed):
             self.window.cmds.put("renamed")
 
-    def name_dog(self, name: str) -> None:
-        save_config({**self.cfg, "dog_name": name})
-        self.cfg["dog_name"] = name
+    def adopt(self, name: str, breed: str, language: str) -> None:
+        """İlk açılıştaki seçimleri kaydeder."""
+        new = {"dog_name": name, "breed": breed, "language": language}
+        save_config({**self.cfg, **new})
+        self.cfg.update(new)
+        i18n.set_language(language)
+        self.load_pet()
         self.refresh_icon()
         self.icon.update_menu()
         self.window.cmds.put("renamed")
@@ -1581,7 +1726,7 @@ class Watchdog:
 
     def notify(self, title: str, msg: str) -> None:
         try:
-            self.icon.notify(msg[:250] or " ", ("🐕 " + title)[:63])
+            self.icon.notify(msg[:250] or " ", (("🐈 " if art.kind(self.cfg["breed"]) == "cat" else "🐕 ") + title)[:63])
         except Exception:
             log_error("notify")
 
@@ -1597,10 +1742,11 @@ class Watchdog:
         self.last_bark = now
         try:
             loud = severity == HIGH and not night
+            normal, soft = SOUNDS[art.kind(self.cfg["breed"])]
             if loud and self.force_sound():
-                audio.play_loud(str(ASSET_DIR / "bark.wav"), float(self.cfg["force_sound_min_volume"]), log_error)
+                audio.play_loud(str(ASSET_DIR / normal), float(self.cfg["force_sound_min_volume"]), log_error)
                 return
-            winsound.PlaySound(str(ASSET_DIR / ("bark.wav" if loud else "bark_soft.wav")), winsound.SND_FILENAME | winsound.SND_ASYNC)
+            winsound.PlaySound(str(ASSET_DIR / (normal if loud else soft)), winsound.SND_FILENAME | winsound.SND_ASYNC)
         except Exception:
             log_error("bark")
 
@@ -1670,14 +1816,13 @@ class Watchdog:
                 counts[title] = counts.get(title, 0) + 1
         facts += [t("{0} kez: {1}", n, title) for title, n in sorted(counts.items(), key=lambda x: -x[1])[:8]]
         warn = []
-        try:
-            s = json.loads(analysis.run_powershell(
-                "$m=Get-MpComputerStatus -ErrorAction SilentlyContinue; $u=$null; try{$u=(New-Object -ComObject "
-                "Microsoft.Update.AutoUpdate).Results.LastInstallationSuccessDate.ToString('o')}catch{}; "
-                "@{rt=$m.RealTimeProtectionEnabled;age=$m.AntivirusSignatureAge;upd=$u}|ConvertTo-Json -Compress",
-                timeout=60))
-        except Exception:
-            s = {}
+        s = card.collect(self.state.data.get("disk_health", "bilinmiyor"))
+        score, _items = card.grade(s)
+        if score is not None:
+            old = self.state.data.get("last_score")
+            facts.append(t("Güvenlik karnesi: 100 üzerinden {0}", score)
+                         + (t(" (önceki: {0})", old) if old not in (None, score) else ""))
+            self.state.set("last_score", score)
         if s.get("rt") is None:
             facts.append(t("Defender: durumu okunamadı"))
         elif s["rt"]:
@@ -1748,6 +1893,7 @@ class Watchdog:
             M(lambda _: t("{0} uyusun (uyarıları gördüm)", self.dog), self.acknowledge),
             M(lambda _: t("Günlük dosyasını aç"), self.open_log),
             M(lambda _: t("Haftalık özeti şimdi göster"), self.weekly_report),
+            M(lambda _: t("Güvenlik karnesi"), lambda *_: self.window.cmds.put("card")),
             M(lambda _: t("Ayarlar…"), lambda *_: self.window.cmds.put("settings")),
             M(lambda _: t("Tanıdıklar…"), lambda *_: self.window.cmds.put("trusted")),
             pystray.Menu.SEPARATOR,
@@ -1812,8 +1958,9 @@ def selftest() -> None:
         out.append(f"tk {tkinter.TkVersion}")
         from pystray import _win32  # noqa: F401
         out.append("pystray ok")
-        for n in ("alert.png", "bark.wav", "bark_soft.wav", "sick.png", *SLEEP_FRAMES):
+        for n in (x for pair in SOUNDS.values() for x in pair):
             assert (ASSET_DIR / n).exists(), f"eksik: {n}"
+        assert len([art.icons(b) for b in art.BREEDS]) == len(art.BREEDS)
         out.append("assets ok")
         win32evtlog.EvtQuery("System", win32evtlog.EvtQueryChannelPath | win32evtlog.EvtQueryReverseDirection, "*")
         out.append("evtlog ok")
@@ -1823,6 +1970,9 @@ def selftest() -> None:
         out.append("disk ok")
         assert guards.TaskWatcher(type("A", (), {"state": State()})()).read(), "görevler okunamadı"
         out.append("tasks ok")
+        assert programs.installed_programs(), "programlar okunamadı"
+        out.append("programs ok")
+        out.append(f"card {card.grade(card.collect())[0]}")
         assert guards.present_devices(), "aygıtlar okunamadı"
         out.append("usb ok")
         assert analysis.inspect(os.path.expandvars(r"%SystemRoot%\explorer.exe")).signed, "imza okunamadı"

@@ -1,4 +1,4 @@
-﻿#define AppVer "1.5.0"
+﻿#define AppVer "1.6.0"
 
 [Setup]
 AppId={{B6C1F2A4-7C1E-4E0B-9B5D-3F2A9C7D1E01}
@@ -37,6 +37,13 @@ turkish.Preparing=Bekçi köpeği ayarlanıyor...
 [Files]
 Source: "..\build\pyi\dist\Watchdog\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "setup-task.ps1"; DestDir: "{app}"; Flags: ignoreversion
+
+[INI]
+; İlk açılışta kurulumda seçilen dil kullanılır
+Filename: "{app}\install.ini"; Section: "setup"; Key: "language"; String: "{language}"
+
+[UninstallDelete]
+Type: files; Name: "{app}\install.ini"
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\setup-task.ps1"" -Exe ""{app}\Watchdog.exe"""; Flags: runhidden waituntilterminated; StatusMsg: "{cm:Preparing}"
