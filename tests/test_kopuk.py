@@ -137,6 +137,13 @@ class Flow(unittest.TestCase):
             self.assertTrue(w.comment_for(t))
             self.assertNotEqual(w.advice_for(t), w.ADVICE[-1][1])
 
+    def test_no_advice_is_hidden_by_a_shorter_prefix(self):
+        for rules in (w.ADVICE, w.COMMENTS):
+            for i, (prefix, _) in enumerate(rules):
+                self.assertEqual([p for p, _ in rules[:i] if prefix.startswith(p)], [], prefix)
+        i18n.set_language("en")
+        self.assertIn("Exclusions", w.advice_for(i18n.t("Defender exclusion added")))
+
     def test_night(self):
         a, real = Fake(), w.datetime
         try:

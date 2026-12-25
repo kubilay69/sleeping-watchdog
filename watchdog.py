@@ -219,6 +219,8 @@ ADVICE = [
     ("Defender virus scanning", "If you didn't turn it off, turn it back on in Windows Security."),
     ("An attempt to change Defender settings", "Something tried to turn off Defender and was blocked. Think about what you installed "
                                                "recently."),
+    ("Defender exclusion added", "If you didn't add it, it's serious: remove it in Windows Security > Virus & threat "
+                                 "protection > Manage settings > Exclusions, then run a full scan."),
     ("Defender", "Defender usually cleans up by itself. For details, see Windows Security > Virus & threat protection > "
                  "Protection history."),
     ("An attack surface rule", "Defender blocked something suspicious. You usually don't need to do anything else."),
@@ -238,8 +240,6 @@ ADVICE = [
     ("USB plugged in", "If you plugged it in, click \"I know this one\" and I won't bark at it again. If you didn't, unplug it."),
     ("New device on your home network", "Ask the people at home whether they connected a new device."),
     ("New program installed", "If you know it, there's nothing to do. If you don't, remove it in Settings > Apps."),
-    ("Defender exclusion added", "If you didn't add it, it's serious: remove it in Windows Security > Virus & threat "
-                                 "protection > Manage settings > Exclusions, then run a full scan."),
     ("The dog was restarted", "Once is nothing to worry about. If it happens often, check errors.log."),
     ("Your documents may be getting scrambled", "Act fast: turn off Wi-Fi, unplug external drives, and try opening a few documents. If "
                                                 "they won't open, shut down the PC and get help."),
