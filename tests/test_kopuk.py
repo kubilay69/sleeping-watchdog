@@ -1,0 +1,576 @@
+"""Çalıştır: .venv\\Scripts\\python.exe -m unittest tests.test_kopuk
+Geçici klasör kullanır; gerçek ayarlara, günlüğe, Belgeler klasörüne ve Telegram'a dokunmaz."""
+import datetime as D
+import os
+import sys
+import tempfile
+import time
+import types
+import unittest
+from collections import deque
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp(prefix="kopuk-test-"))
+os.environ["WATCHDOG_DATA_DIR"] = str(TMP)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import analysis  # noqa: E402
+import audio  # noqa: E402
+import disk  # noqa: E402
+import guards  # noqa: E402
+import pause  # noqa: E402
+import phone  # noqa: E402
+import psutil  # noqa: E402
+import settings  # noqa: E402
+import watchdog as w  # noqa: E402
+from common import HIGH, LOW, MEDIUM, Alert  # noqa: E402
+
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+SVC = r"C:\Windows\System32\svchost.exe"
+
+
+class Fake(w.Watchdog):
+    """Gerçek uyarı akışı; simge, pencere ve ses yerine kayıt tutar."""
+
+    def __init__(self):
+        w.STATE_FILE.unlink(missing_ok=True)
+        self.cfg = dict(w.DEFAULT_CONFIG)
+        self.state = w.State()
+        self.own_ips = {"127.0.0.1", "-"}
+        self.log_error, self.trap_alarm, self.problems = w.log_error, False, {}
+        self.cooldowns, self.history, self.unseen = {}, deque(maxlen=200), 0
+        self.muted_until = self.last_bark = 0
+        self.barks, self.shown, self.sent, self.raised = [], [], [], []
+        self.img_sleep = self.img_alert = self.img_sick = None
+        self.icon = types.SimpleNamespace(notify=lambda *a: None, update_menu=lambda: None)
+        self.window = types.SimpleNamespace(refresh=lambda: None, show=lambda: self.shown.append(1),
+                                            cmds=types.SimpleNamespace(put=self.shown.append))
+        self.phone = types.SimpleNamespace(send_alert=self.sent.append)
+        self.alerts = types.SimpleNamespace(put=lambda a: (self.raised.append(a), self.handle([a])))
+
+    def bark(self, severity):
+        self.barks.append(severity)
+
+
+def fail(path, lt="2", sub="0xc000006a", via="Advapi", off=0):
+    t = D.datetime.now(D.timezone.utc) + D.timedelta(seconds=off)
+    return {"id": 4625, "time": t.isoformat(), "data": {
+        "IpAddress": "-", "TargetUserName": "K", "LogonType": lt, "SubStatus": sub, "ProcessName": path,
+        "ProcessId": "0x1", "LogonProcessName": via}}
+
+
+def xml(cmd, args=""):
+    return ('<?xml version="1.0" encoding="UTF-16"?>'
+            '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger/></Triggers>'
+            f'<Actions><Exec><Command>{cmd}</Command><Arguments>{args}</Arguments></Exec></Actions></Task>')
+
+
+class Logon(unittest.TestCase):
+    def setUp(self):
+        self.app = Fake()
+        self.r = w.SecurityRules(self.app)
+
+    def feed(self, evs):
+        for e in evs:
+            a = self.r.failed_logon(e)
+            if a:
+                self.app.raise_alert(a)
+
+    def test_browser_quiet_and_does_not_mask(self):
+        self.feed([fail(EDGE)] * 8 + [fail(SVC)] * 4)
+        self.assertEqual((self.app.barks, self.app.shown, self.app.sent), ([], [], []))
+        self.feed([fail(SVC)])
+        self.assertEqual(self.app.barks, [HIGH])
+        self.assertEqual(len(self.app.sent), 1)
+
+    def test_fake_edge_and_trust(self):
+        p = TMP / "msedge.exe"
+        p.write_bytes(b"MZ sahte")
+        self.feed([fail(str(p))] * 5)
+        a = self.app.raised[0]
+        self.assertEqual(a.severity, HIGH)
+        self.assertNotIn("zararsız", a.comment)
+        self.app.trust(a.trust_key, "x")
+        self.app.cooldowns.clear()
+        self.app.barks.clear()
+        self.r.local_fails.clear()
+        self.feed([fail(str(p))] * 6)
+        self.assertEqual(self.app.barks, [])
+        p.write_bytes(b"MZ degistirilmis")  # imzasız dosya değişince güven biter
+        self.app.cooldowns.clear()
+        self.feed([fail(str(p))] * 5)
+        self.assertEqual(self.app.barks, [HIGH])
+
+    def test_ten_minute_window(self):
+        self.feed([fail(SVC, off=-700)] * 4 + [fail(SVC)])
+        self.assertEqual(self.app.raised, [])
+
+
+class Flow(unittest.TestCase):
+    def test_trust_untrust_persist(self):
+        a = Fake()
+
+        def mk():
+            return Alert(HIGH, "Dışarıdan bağlantı: SSH", trust_key="k")
+        a.raise_alert(mk())
+        a.trust("k", "etiket")
+        a.raise_alert(mk())
+        self.assertEqual(a.barks, [HIGH])
+        self.assertEqual(w.State().data["trusted"], {"k": "etiket"})
+        a.untrust("k")
+        a.raise_alert(mk())
+        self.assertEqual(a.barks, [HIGH, HIGH])
+
+    def test_comments(self):
+        for t in ("Yeni kullanıcı hesabı oluşturuldu", "Güvenlik günlüğü silindi!", "Hesap kilitlendi",
+                  "Windows Güvenlik Duvarı kapalı (Ortak ağ)"):
+            self.assertTrue(w.comment_for(t))
+            self.assertNotEqual(w.advice_for(t), w.ADVICE[-1][1])
+
+    def test_night(self):
+        a, real = Fake(), w.datetime
+        try:
+            for h, want in ((23, True), (3, True), (8, False), (12, False)):
+                w.datetime = types.SimpleNamespace(now=lambda h=h: D.datetime(2026, 1, 1, h))
+                self.assertEqual(a.is_night(), want, h)
+        finally:
+            w.datetime = real
+
+    def test_bark_sounds(self):
+        a, played, real, loud = Fake(), [], w.winsound.PlaySound, []
+        w.winsound.PlaySound = lambda f, _: played.append(Path(f).name)
+        real_loud, audio.play_loud = audio.play_loud, lambda p, *_: loud.append(Path(p).name)
+        try:
+            a.last_bark = 0
+            a.is_night = lambda: False
+            w.Watchdog.bark(a, HIGH)
+            self.assertEqual((loud, played), (["bark.wav"], []))
+            a.cfg["force_sound"] = False
+            for night, sev in ((False, HIGH), (False, MEDIUM), (True, HIGH), (True, MEDIUM)):
+                a.last_bark = 0
+                a.is_night = lambda n=night: n
+                w.Watchdog.bark(a, sev)
+        finally:
+            w.winsound.PlaySound = real
+            audio.play_loud = real_loud
+        self.assertEqual(played, ["bark.wav", "bark_soft.wav", "bark_soft.wav"])
+
+    def test_loud_restores(self):
+        for level, mute, change, want in ((1.0, True, None, (1.0, True)), (.1, False, None, (.1, False)),
+                                          (.1, True, .8, (.8, True)), (.7, False, None, (.7, False))):
+            st, during = {"l": level, "m": mute}, []
+
+            class V:
+                def __enter__(s): return s
+                def __exit__(s, *_): pass
+                def get(s): return st["l"], st["m"]
+                def set_level(s, x): st["l"] = x
+                def set_mute(s, x): st["m"] = x
+
+            def play(*_):
+                during.append((st["l"], st["m"]))
+                if change:
+                    st["l"] = change
+            errors = []
+            audio.play_loud("x", .4, errors.append, V, play)
+            time.sleep(.1)
+            self.assertEqual((during, errors), ([(max(level, .4), False)], []))
+            self.assertEqual((st["l"], st["m"]), want)
+
+    def test_defender_command_line(self):
+        x = w.defender_handlers()[1116]({"data": {"Threat Name": "T", "Path": "CmdLine:_bash -c __CLAUDE_CC_X gizli" + "x" * 9000}})
+        self.assertNotIn("gizli", x.detail)
+        self.assertIn("Claude Code", x.comment)
+        self.assertLess(max(map(len, x.facts)), 400)
+
+    def test_weekly(self):
+        a = Fake()
+        a.write_log(Alert(MEDIUM, "Deneme uyarısı"))
+        a._weekly_report()
+        r = a.raised[-1]
+        self.assertIn("1 orta", r.detail)
+        self.assertEqual((a.barks, a.unseen), ([], 0))
+        self.assertIn(r, a.history)
+        self.assertTrue(any(f.startswith(("Defender: açık", "DİKKAT: Defender")) for f in r.facts), r.facts)
+
+    def test_service(self):
+        x = w.system_handlers(Fake().state)[7045]({"data": {"ServiceName": "T", "ImagePath": f'"{EDGE}" --svc'}})
+        self.assertTrue(any("Microsoft Corporation" in f for f in x.facts))
+        self.assertIn("imzalanmış", x.comment)
+
+    def test_autorun(self):
+        x = w.SystemConfigWatcher.autorun_alert("Açılışa yeni program eklendi", r"HKCU\Run\T", f'"{EDGE}" --x')
+        self.assertTrue(x.trust_key)
+        self.assertIn("imzalanmış", x.comment)
+
+
+class Settings(unittest.TestCase):
+    def tearDown(self):
+        w.CONFIG_FILE.unlink(missing_ok=True)
+
+    def test_validate(self):
+        ok, err = settings.validate({k: settings.to_form(k, w.DEFAULT_CONFIG[k]) for k in settings.FIELDS})
+        self.assertEqual((ok, err), ({k: w.DEFAULT_CONFIG[k] for k in settings.FIELDS}, []))
+        for bad in ({"night_start": "25"}, {"night_end": "abc"}, {"dog_name": "  "}, {"ignore_remote_ips": "1.2.3"},
+                    {"night_mode": True, "night_start": "5", "night_end": "5"}):
+            self.assertTrue(settings.validate(bad)[1], bad)
+        self.assertEqual(settings.validate({"ignore_remote_ips": " 10.0.0.1, 10.0.0.1 ,"})[0]["ignore_remote_ips"], ["10.0.0.1"])
+
+    def test_apply_persists_and_keeps_unknown_keys(self):
+        w.CONFIG_FILE.write_text('{"poll_seconds": 7, "ozel": 1}', encoding="utf-8")
+        a = Fake()
+        a.cfg = w.load_config()
+        a.apply_settings({"dog_name": "Karabaş", "force_sound_min_volume": .6})
+        c = w.load_config()
+        self.assertEqual((a.dog, c["dog_name"], c["force_sound_min_volume"], c["poll_seconds"], c["ozel"]),
+                         ("Karabaş", "Karabaş", .6, 7, 1))
+        self.assertIn("renamed", a.shown)
+        self.assertIn("Ayarlar değiştirildi", w.EVENT_LOG.read_text(encoding="utf-8"))
+
+    def test_first_run_asks_for_name_once(self):
+        a = Fake()
+        a.cfg = w.load_config()
+        self.assertFalse(w.dog_is_named())
+        a.name_dog("Pamuk")
+        self.assertTrue(w.dog_is_named())
+        self.assertEqual(w.load_config()["dog_name"], "Pamuk")
+
+    def test_bad_files(self):
+        w.CONFIG_FILE.write_text('{"night_start": "gece", "bark": false, "ignore_remote_ips": null}', encoding="utf-8")
+        c = w.load_config()
+        self.assertEqual((c["night_start"], c["bark"], c["ignore_remote_ips"]), (23, False, []))
+        w.CONFIG_FILE.write_text("{bozuk", encoding="utf-8")
+        self.assertEqual(w.load_config()["night_start"], 23)
+        self.assertEqual(w.CONFIG_FILE.with_suffix(".bozuk.json").read_text(), "{bozuk")
+
+
+class Tasks(unittest.TestCase):
+    def test_learn_new_changed_update(self):
+        a = Fake()
+        t = guards.TaskWatcher(a)
+        n = r"\Up 1.2{75562A72-4D5B-4FD2-9DF2-30F40191D297}"
+        t.check({n: xml(EDGE)})
+        t.check({r"\Up 1.3{85562A72-4D5B-4FD2-9DF2-30F40191D297}": xml(EDGE)})  # yalnızca sürüm değişti
+        self.assertEqual(a.raised, [])
+        t.check({r"\Kotu": xml("powershell.exe", "-enc AAAA")})
+        self.assertEqual(a.raised[-1].title, "Yeni zamanlanmış görev")
+        self.assertIn("genel bir araç", a.raised[-1].comment)
+        self.assertEqual(a.barks, [MEDIUM])
+        t.check({n: xml(SVC)})
+        self.assertEqual(a.raised[-1].title, "Zamanlanmış görev değiştirildi")
+        t.check({r"\Microsoft\Windows\X\Y": xml(r"C:\Windows\System32\cleanmgr.exe")})
+        self.assertEqual(a.raised[-1].severity, LOW)
+        t.check({r"\Microsoft\Windows\X\Z": xml("powershell.exe", "x")})
+        self.assertEqual(a.raised[-1].severity, MEDIUM)
+        count = len(a.raised)
+        guards.TaskWatcher(a).check({r"\Kotu": xml("powershell.exe", "-enc AAAA")})
+        self.assertEqual(len(a.raised), count)
+
+
+class Trap(unittest.TestCase):
+    def test_trap(self):
+        d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
+        t, f = guards.RansomTrap(a, d), d / guards.TRAP_DIR
+        t.poll()
+        t.poll()
+        self.assertEqual(a.raised, [])
+        self.assertEqual(len(list(f.iterdir())), 4)
+        (f / "A_butce.csv").write_bytes(os.urandom(500))
+        (f / "Z_notlar.txt").rename(f / "Z_notlar.txt.locked")
+        t.poll()
+        self.assertEqual(a.barks, [HIGH])
+        self.assertIn("2 tuzak", a.raised[0].detail)
+        t.poll()
+        self.assertEqual(len(a.raised), 1)
+        self.assertFalse((f / "Z_notlar.txt").exists())
+        a.acknowledge()
+        t.poll()
+        t.poll()
+        self.assertTrue((f / "Z_notlar.txt").exists())
+        self.assertEqual(len(a.raised), 1)
+        for x in f.iterdir():
+            x.unlink()
+        f.rmdir()
+        guards.RansomTrap(a, d).poll()  # Köpük kapalıyken silinmiş
+        self.assertEqual(len(a.raised), 2)
+
+    def test_disable_removes_only_ours(self):
+        d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
+        t, f = guards.RansomTrap(a, d), d / guards.TRAP_DIR
+        t.poll()
+        (f / "benim.txt").write_text("x")
+        a.cfg["ransomware_trap"] = False
+        t.poll()
+        self.assertEqual([x.name for x in f.iterdir()], ["benim.txt"])
+        (f / "benim.txt").unlink()
+        f.rmdir()
+        a.cfg["ransomware_trap"] = True
+        t.poll()
+        self.assertTrue((f / "Z_notlar.txt").exists())
+        self.assertEqual(a.raised, [])
+
+    def test_never_overwrites(self):
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        (d / guards.TRAP_DIR).mkdir()
+        p = d / guards.TRAP_DIR / "Z_notlar.txt"
+        p.write_text("benim")
+        guards.RansomTrap(Fake(), d).poll()
+        self.assertEqual(p.read_text(), "benim")
+
+
+class DiskTest(unittest.TestCase):
+    def files(self, n, ext=".jpg", head=b"\xff\xd8\xff\xe0"):
+        """Gerçek klasör dinleyicisiyle: önceden var olan n dosya."""
+        d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
+        for i in range(n):
+            (d / f"f{i}{ext}").write_bytes(head + b"icerik" * 20)
+        f = disk.FileWatcher(a, [d])
+        f.poll()
+        time.sleep(.5)
+        return d, a, f
+
+    def poll(self, f):
+        time.sleep(.6)
+        f.poll()
+
+    def test_content_scrambled(self):
+        d, a, f = self.files(8)
+        for x in d.iterdir():
+            x.write_bytes(b"\x07" + os.urandom(100))
+        self.poll(f)
+        self.assertEqual([x.title for x in a.raised], ["Belgelerin bozuluyor olabilir!"])
+        self.assertEqual(a.barks, [HIGH])
+        self.poll(f)
+        self.assertEqual(len(a.raised), 1)
+
+    def test_strange_extension(self):
+        d, a, f = self.files(12, ".txt", b"yazi")
+        for x in list(d.iterdir()):
+            x.rename(str(x) + ".qqq")
+        self.poll(f)
+        self.assertEqual(a.barks, [HIGH])
+        self.assertTrue(any(".qqq (12)" in x for x in a.raised[0].facts))
+
+    def test_normal_use_is_silent(self):
+        d, a, f = self.files(20)
+        for i in range(60):  # yeni dosya kopyalamak
+            (d / f"yeni{i}.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"a" * 50)
+        for i in range(5):  # birkaç fotoğrafı düzenlemek
+            (d / f"f{i}.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"b" * 50)
+        for i in range(60):  # belge olmayan dosyalar
+            (d / f"kod{i}.py").write_text("x")
+            (d / f"kod{i}.py").unlink()
+        self.poll(f)
+        self.assertEqual(a.raised, [])
+
+    def test_mass_delete_is_medium(self):
+        d, a, f = self.files(45)
+        for x in list(d.iterdir()):
+            x.unlink()
+        self.poll(f)
+        self.assertEqual([(x.severity, x.title) for x in a.raised], [(MEDIUM, "Kısa sürede çok belge değişti")])
+
+    def test_heavy_writer(self):
+        a, now = Fake(), {(1, 0.0): (EDGE, 100), (2, 0.0): (SVC, 9e12)}
+        r = disk.WriteWatcher(a, lambda: dict(now))
+
+        def tick():
+            r.next = 0
+            r.poll()
+        tick()
+        self.assertEqual(a.raised, [])  # eskiden yazılmış veri sayılmaz
+        now[(1, 0.0)] = (EDGE, 6e9)
+        tick()
+        self.assertEqual([x.severity for x in a.raised], [LOW])
+        a.state.data["writers_since"] -= 4 * 86400
+        now[(2, 0.0)] = (SVC, 9e12 + 6e9)
+        tick()
+        tick()
+        self.assertEqual([x.severity for x in a.raised], [LOW, MEDIUM])
+
+    def test_space_and_health(self):
+        a, sp, he = Fake(), {"C:\\": (100e9, 250e9)}, [{"name": "D", "health": 0, "status": "OK"}]
+        x = disk.DiskWatcher(a, lambda: dict(sp), lambda: he)
+        x.check_space(1e9)
+        x.check_health()
+        self.assertEqual((a.raised, a.state.data["disk_health"]), ([], "sağlıklı"))
+        sp["C:\\"] = (60e9, 250e9)
+        x.check_space(1e9 + 1000)
+        sp["C:\\"] = (12e9, 250e9)
+        x.check_space(1e9 + 8000)
+        x.check_space(1e9 + 8300)
+        self.assertEqual([i.title for i in a.raised], ["Disk hızla doldu", "Disk dolmak üzere"])
+        he[0]["health"] = 2
+        x.check_health()
+        x.check_health()
+        self.assertEqual(a.barks, [MEDIUM, MEDIUM, HIGH])
+
+    def test_event_provider(self):
+        h = disk.disk_event_handlers()
+        self.assertIsNone(h[55]({"id": 55, "provider": "Microsoft-Windows-Kernel-Processor-Power", "data": {}}))
+        self.assertIsNone(h[7]({"id": 7, "provider": "Microsoft-Windows-Hyper-V-VmSwitch", "data": {}}))
+        self.assertEqual(h[7]({"id": 7, "provider": "disk", "data": {}}).severity, HIGH)
+        self.assertIsNotNone(h[55]({"id": 55, "provider": "Microsoft-Windows-Ntfs", "data": {}}))
+
+
+class PauseTest(unittest.TestCase):
+    def test_protected(self):
+        for p in psutil.process_iter(["name"]):
+            if (p.info["name"] or "").lower() in ("csrss.exe", "lsass.exe", "services.exe", "svchost.exe", "explorer.exe",
+                                                  "msmpeng.exe", "dwm.exe", "winlogon.exe"):
+                self.assertFalse(pause.can_pause(p.pid), p.info["name"])
+        self.assertFalse(pause.can_pause(os.getpid()))
+        self.assertFalse(pause.can_pause(os.getppid()))
+        self.assertFalse(pause.can_pause(4))
+
+    def test_pause_and_resume_real_process(self):
+        """Kendi başlattığımız, sürekli dosyaya yazan bir programla."""
+        out = TMP / f"yaz{time.time_ns()}"
+        src = TMP / "yazici.py"
+        src.write_text(f"import time\nwhile True:\n    open({str(out)!r},'ab').write(b'x'*1000)\n    time.sleep(.02)\n")
+        # Ara süreç kapanır; böylece yazıcı bizim alt sürecimiz sayılmaz (kendi ailemizi duraklatmıyoruz).
+        import subprocess
+        base = getattr(sys, "_base_executable", sys.executable)
+        pid = int(subprocess.run([base, "-c", "import subprocess,sys;print(subprocess.Popen([sys.executable,sys.argv[1]],"
+                                  "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).pid)", str(src)],
+                                 capture_output=True, text=True, timeout=20).stdout)
+        p = psutil.Process(pid)
+
+        def grows():
+            before = out.stat().st_size
+            time.sleep(.5)
+            return out.stat().st_size > before
+        try:
+            time.sleep(.7)
+            self.assertTrue(grows())
+            a = Fake()
+            with self.assertRaises(pause.PauseError):
+                a.pause_process(pid, p.create_time() - 100)  # PID başka programa geçmiş gibi
+            a.pause_process(pid, p.create_time())
+            time.sleep(.1)
+            self.assertFalse(grows())
+            a.state = w.State()  # Köpük yeniden başladı
+            self.assertEqual(len(a.paused_groups()), 1)
+            a.resume_process(a.paused_groups()[0])
+            self.assertTrue(grows())
+            self.assertEqual(a.paused_groups(), [])
+        finally:
+            p.kill()
+
+
+class Usb(unittest.TestCase):
+    def test_usb(self):
+        a, now = Fake(), {"usb-klavye:A": ("USB klavye", "Eski")}
+        u, disk = guards.UsbWatcher(a, lambda: dict(now)), ("USB bellek veya disk", "Kingston")
+
+        def replug(gone):
+            now.pop("usb-disk:B")
+            for _ in range(gone):
+                u.poll()
+            now["usb-disk:B"] = disk
+            u.poll()
+        u.poll()
+        self.assertEqual(a.raised, [])
+        self.assertTrue(a.is_trusted("usb-klavye:A"))
+        now["usb-disk:B"] = disk
+        u.poll()
+        self.assertEqual(a.barks, [MEDIUM])
+        replug(1)  # uykudan dönüşte anlık kopma
+        self.assertEqual(len(a.barks), 1)
+        replug(3)
+        self.assertEqual(len(a.barks), 2)
+        a.trust("usb-disk:B", "x")
+        replug(3)
+        self.assertEqual(len(a.barks), 2)
+
+
+class Lan(unittest.TestCase):
+    def test_lan(self):
+        a, real = Fake(), guards.socket.gethostbyaddr
+
+        def no_name(ip):
+            raise OSError
+        guards.socket.gethostbyaddr = no_name
+        try:
+            lan = guards.LanWatcher(a)
+            lan._scan = lambda: self.fail("ev denmemiş ağ taranmamalı")
+            lan.poll()
+            a.state.set("home_net", {"gateway": "G", "since": time.time(), "devices": {}})
+            lan.compare({"00-11-22-33-44-55": "192.168.1.2"})
+            self.assertEqual(a.barks, [])
+            a.state.data["home_net"]["since"] -= 90000
+            lan.compare({"00-11-22-33-44-55": "192.168.1.9", "02-11-22-33-44-55": "192.168.1.3"})
+            self.assertEqual(a.barks, [MEDIUM])
+            self.assertIn("telefon", a.raised[-1].comment)
+        finally:
+            guards.socket.gethostbyaddr = real
+
+
+class PhoneTest(unittest.TestCase):
+    def test_pair_send_encrypt(self):
+        token, calls, code, err = "123456789:" + "A" * 35, [], [], []
+
+        def msg(n, text, chat):
+            return {"update_id": n, "message": {"text": text, "chat": {"id": chat, "type": "private", "first_name": f"K{chat}"}}}
+
+        def api(t, method, p=None):
+            calls.append((method, p))
+            if method == "getMe":
+                return {"username": "bot"}
+            if method == "getUpdates" and p.get("timeout"):
+                return [msg(1, "yabancı", 666), msg(2, code[0], 42)]
+            return []
+        f = TMP / "telegram.json"
+        p = phone.Phone(f, "PC", lambda: "Köpük", err.append, api)
+        p.send("gitmemeli")
+        self.assertTrue(p.q.empty())
+        with self.assertRaises(phone.PhoneError):
+            p.pair("bozuk", None, None)
+        self.assertEqual(p.pair(token, lambda b, c: code.append(c), lambda: False), "K42")
+        self.assertNotIn(token, f.read_text())
+        q = phone.Phone(f, "PC", lambda: "Köpük", err.append, api)
+        self.assertEqual(q.cfg["token"], token)
+        q.send_alert(Alert(HIGH, "T", "D", comment="Y"))
+        time.sleep(.5)
+        sent = [c[1] for c in calls if c[0] == "sendMessage"]
+        self.assertEqual({s["chat_id"] for s in sent}, {42})
+        self.assertIn("Yorum: Y", sent[-1]["text"])
+        q.disconnect()
+        self.assertFalse(f.exists())
+        self.assertEqual(err, [])
+
+
+class Supervisor(unittest.TestCase):
+    def run_child(self, body, **k):
+        log, src = TMP / f"s{time.time_ns()}", TMP / f"c{time.time_ns()}.py"
+        src.write_text(f"import sys,time,os\nL={str(log)!r}\nn=len(open(L).readlines()) if os.path.exists(L) else 0\n"
+                       f"f=open(L,'a');f.write(' '.join(sys.argv[1:])+'\\n');f.close()\n{body}")
+        w.HEARTBEAT.unlink(missing_ok=True)
+        w.supervise([sys.executable, str(src)], pause=.5, **k)
+        return log.read_text().split("\n")[:-1]
+
+    def test_crash_then_exit(self):
+        self.assertEqual(self.run_child("sys.exit(1 if n<2 else 0)"), ["", "--restarted", "--restarted"])
+
+    def test_hang(self):
+        self.assertEqual(self.run_child("time.sleep(60 if n<1 else 0)", hang_ticks=4), ["", "--restarted"])
+
+
+class Analysis(unittest.TestCase):
+    def test_paths(self):
+        e = analysis.exe_from_command
+        self.assertEqual(e(EDGE + " --x"), EDGE)
+        self.assertTrue(e("powershell -file x.ps1").lower().endswith("powershell.exe"))
+        self.assertTrue(e(r"system32\drivers\ndis.sys").lower().endswith("ndis.sys"))
+        self.assertFalse(analysis.inspect("").exists)
+
+    def test_unsigned(self):
+        p = TMP / "a b'$(x).exe"
+        p.write_bytes(b"MZ")
+        i = analysis.inspect(str(p))
+        self.assertFalse(i.signed)
+        self.assertTrue(i.digest)
+        self.assertIn("Dikkat", analysis.file_comment(i))
+
+
+if __name__ == "__main__":
+    unittest.main()
