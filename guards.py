@@ -216,6 +216,19 @@ def top_writers(seconds: float = 1.0) -> tuple[str, list[tuple]]:
     return text or t("no obvious program"), [k for _, k in d if pause.can_pause(k[0])]
 
 
+def folder_access_blocks() -> bool:
+    """Is Defender's Controlled folder access on? It stops programs it doesn't know from writing to Documents."""
+    for root in (r"SOFTWARE\Policies\Microsoft\Windows Defender", r"SOFTWARE\Microsoft\Windows Defender"):
+        v = reg_get(HKLM, root + r"\Windows Defender Exploit Guard\Controlled Folder Access", "EnableControlledFolderAccess")
+        if v is not None:  # a policy overrides the user's setting
+            return str(v) == "1"
+    return False
+
+
+class TrapBlocked(Exception):
+    """Windows doesn't let us write the decoy files."""
+
+
 class RansomTrap:
     """Puts decoy files in Documents and raises the alarm if their content changes."""
     name = "Ransomware trap"
@@ -224,6 +237,7 @@ class RansomTrap:
         self.app = app
         self.parent = parent
         self.stats: dict[str, tuple] = {}
+        self.retry = 0.0  # while blocked: when to try again
 
     @staticmethod
     def _hash(p: Path) -> str:
@@ -248,6 +262,31 @@ class RansomTrap:
         self.stats = {}
         self.app.state.set("trap", {"dir": str(d), "files": files})
 
+    def try_arm(self) -> None:
+        if time.monotonic() >= self.retry:
+            try:
+                self.arm()
+                self.retry = 0.0
+                if self.app.state.data.get("trap_blocked"):
+                    self.app.state.set("trap_blocked", False)
+                return
+            except OSError:
+                if not folder_access_blocks():
+                    raise
+            self.retry = time.monotonic() + 600  # every attempt makes Windows log and show a block
+            if not self.app.state.data.get("trap_blocked"):  # explain it once, not at every start
+                self.app.state.set("trap_blocked", True)
+                self.app.raise_alert(Alert(
+                    LOW, t("Windows is blocking the ransomware trap"),
+                    t("Controlled folder access doesn't let {0} put decoy files in Documents.", self.app.dog),
+                    facts=[t("Program to allow: {0}", psutil.Process().exe())], quiet=True,
+                    advice=t("To use the trap, open Windows Security > Virus & threat protection > Manage ransomware protection > "
+                             "Allow an app through Controlled folder access, and add the program above. If you don't want the "
+                             "trap, turn it off in Settings > Watchers."),
+                    comment=t("This isn't an attack. Controlled folder access is Windows' own ransomware protection and it keeps "
+                              "working; only my decoy files are missing. I'll try again every 10 minutes.")))
+        raise TrapBlocked(t("blocked by Controlled folder access"))
+
     def disarm(self, trap: dict) -> None:
         """Removes the trap; deletes only files that still have exactly the content we wrote."""
         self.app.state.set("trap", None)
@@ -269,10 +308,11 @@ class RansomTrap:
         if not self.app.cfg["ransomware_trap"]:
             if trap:
                 self.disarm(trap)
+            self.retry = 0.0
             return
         if trap is None:
             if not self.app.trap_alarm:  # after an alarm, don't set it again until the alert has been seen
-                self.arm()
+                self.try_arm()
             return
         d = Path(trap["dir"])
         if not d.parent.is_dir():  # the Documents folder was moved or isn't connected

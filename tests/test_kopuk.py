@@ -612,6 +612,33 @@ class Trap(unittest.TestCase):
         self.assertTrue((f / "Z_notlar.txt").exists())
         self.assertEqual(a.raised, [])
 
+    def test_blocked_by_windows(self):
+        d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
+        t, real_arm, real_check = guards.RansomTrap(a, d), guards.RansomTrap.arm, guards.folder_access_blocks
+        tries = []
+
+        def blocked(_):
+            tries.append(1)
+            raise OSError(9, "Bad file descriptor")
+        try:
+            guards.RansomTrap.arm = blocked
+            guards.folder_access_blocks = lambda: False
+            self.assertRaises(OSError, t.poll)  # any other error is passed on unchanged
+            self.assertEqual(a.raised, [])
+            guards.folder_access_blocks = lambda: True
+            for _ in range(3):
+                self.assertRaises(guards.TrapBlocked, t.poll)
+            self.assertEqual((len(tries), len(a.raised), a.barks, a.unseen), (2, 1, [], 0))
+            self.assertIn("Denetimli klasör erişimi", a.raised[0].detail)
+            self.assertRaises(guards.TrapBlocked, guards.RansomTrap(a, d).poll)  # not explained again after a restart
+            self.assertEqual(len(a.raised), 1)
+        finally:
+            guards.RansomTrap.arm, guards.folder_access_blocks = real_arm, real_check
+        t.retry = 0
+        t.poll()  # allowed now
+        self.assertTrue((d / guards.TRAP_DIR / "Z_notlar.txt").exists())
+        self.assertFalse(a.state.data["trap_blocked"])
+
     def test_never_overwrites(self):
         d = Path(tempfile.mkdtemp(dir=TMP))
         (d / guards.TRAP_DIR).mkdir()

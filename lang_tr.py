@@ -441,6 +441,16 @@ TR = {
     "Nobody normally touches these files. If you or someone at home deleted or moved the folder, all is well. If not, a program may be encrypting your documents right now.":
         "Bu dosyalara normalde kimse dokunmaz. Sen veya evden biri klasörü sildiyse ya da taşıdıysa sorun yok. Değilse bir program şu anda belgelerini şifreliyor olabilir.",
 
+    "Windows is blocking the ransomware trap": "Windows fidye yazılımı tuzağını engelliyor",
+    "Controlled folder access doesn't let {0} put decoy files in Documents.":
+        "Denetimli klasör erişimi, {0} adlı bekçinin Belgeler'e tuzak dosyaları koymasına izin vermiyor.",
+    "Program to allow: {0}": "İzin verilecek program: {0}",
+    "To use the trap, open Windows Security > Virus & threat protection > Manage ransomware protection > Allow an app through Controlled folder access, and add the program above. If you don't want the trap, turn it off in Settings > Watchers.":
+        "Tuzağı kullanmak için Windows Güvenliği > Virüs ve tehdit koruması > Fidye yazılımı korumasını yönet > Bir uygulamaya denetimli klasör erişimi izni ver'i açıp yukarıdaki programı ekle. Tuzağı istemiyorsan Ayarlar > Nöbetçiler'den kapat.",
+    "This isn't an attack. Controlled folder access is Windows' own ransomware protection and it keeps working; only my decoy files are missing. I'll try again every 10 minutes.":
+        "Bu bir saldırı değil. Denetimli klasör erişimi, Windows'un kendi fidye yazılımı koruması ve çalışmaya devam ediyor; eksik olan yalnızca benim tuzak dosyalarım. 10 dakikada bir yeniden denerim.",
+    "blocked by Controlled folder access": "Denetimli klasör erişimi engelliyor",
+
     # --- USB ---
     "USB stick or drive": "USB bellek veya disk",
     "USB keyboard": "USB klavye",
