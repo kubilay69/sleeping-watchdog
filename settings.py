@@ -1,4 +1,4 @@
-"""Ayarlar penceresi ve ayarların denetimi."""
+"""Settings window and validation."""
 from __future__ import annotations
 
 import ipaddress
@@ -7,7 +7,7 @@ import art
 from art import BREEDS
 from i18n import LANGUAGES, t
 
-# (anahtar, tür, etiket, açıklama) — tür: bool, (en az, en çok) sayı aralığı, "text" veya "list"
+# (key, type, label, help) — type: bool, a (min, max) number range, "text" or "list"
 TABS = [
     ("Ses", [
         ("bark", bool, "Uyarıda havla", ""),
@@ -58,7 +58,7 @@ PERCENT = {"force_sound_min_volume"}
 
 
 def to_form(key: str, value):
-    """Ayardaki değeri formda gösterilecek hâle çevirir."""
+    """Converts a stored setting to what the form shows."""
     kind = FIELDS[key][1]
     if kind is bool:
         return bool(value)
@@ -72,14 +72,14 @@ def to_form(key: str, value):
 
 
 def validate(form: dict) -> tuple[dict, list[str]]:
-    """Formu (temiz ayarlar, hatalar) olarak döndürür."""
+    """Returns the form as (clean settings, errors)."""
     clean, errors = {}, []
     for key, value in form.items():
         _, kind, label, _ = FIELDS[key]
         label = t(label)
         if kind is bool:
             clean[key] = bool(value)
-        elif isinstance(kind, dict):  # etiket veya kod
+        elif isinstance(kind, dict):  # label or code
             clean[key] = next((c for c, name in kind.items() if value in (c, name, t(name))), next(iter(kind)))
         elif kind == "text":
             text = " ".join(str(value).split())
@@ -205,7 +205,7 @@ class SettingsWindow:
         if errors:
             self.msg.config(text="\n".join(errors), fg="#d93025")
             return False
-        if (self.app.cfg["language"], art.kind(self.app.cfg["breed"])) != look:  # metinler değişti: pencereyi yeniden aç
+        if (self.app.cfg["language"], art.kind(self.app.cfg["breed"])) != look:  # the texts changed: reopen the window
             self.win.destroy()
             self.parent.cmds.put("settings")
             return True

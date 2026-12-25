@@ -1,4 +1,4 @@
-"""Köpek ve kedi simgeleri. Hepsi burada kodla çizilir (özgün çizim)."""
+"""Dog and cat icons, all drawn here in code (original artwork)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,10 +6,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 INK, BLUE, PINK = "#33231A", "#8FC1FF", "#F0728F"
-N = 512  # büyük çizilip küçültülür
+N = 512  # drawn large, then scaled down
 
-# Her ırk: ad ve görünüş. fur = tüy, dark = kulak ve kuyruk, light = ağız çevresi ve patiler
-# ear: flop (sarkık), point (dik), curl (kıvırcık) — mark: yüzdeki desen — eyes: göz renkleri (yoksa koyu)
+# Each breed: name and looks. fur = coat, dark = ears and tail, light = muzzle and paws
+# ear: flop, point (upright), curl — mark: pattern on the face — eyes: eye colours (dark if missing)
 BREEDS: dict[str, dict] = {
     "dog_classic": dict(name="Köpek — Sevimli karışık", fur="#E2A45C", dark="#9A5B2C", light="#FFF1DC", ear="flop", mark="blaze"),
     "dog_golden": dict(name="Köpek — Golden Retriever", fur="#EDBE73", dark="#D49A4A", light="#FBE7C2", ear="flop"),
@@ -36,7 +36,7 @@ BREEDS: dict[str, dict] = {
     "cat_gray": dict(name="Kedi — British Shorthair", fur="#8D97A5", dark="#737D8B", light="#A3ADBA", eyes=("#EFA93A",) * 2),
 }
 DEFAULT_BREED = "dog_classic"
-OUTLINE = "#B9A896"  # beyaz hayvanlar açık zeminde de görünsün
+OUTLINE = "#B9A896"  # keeps white pets visible on light backgrounds
 
 
 def kind(breed: str) -> str:
@@ -48,7 +48,7 @@ def _z(d: ImageDraw.ImageDraw, x: float, y: float, s: float) -> None:
 
 
 def _clip(im: Image.Image, shape: tuple, draw) -> None:
-    """Deseni yalnızca verilen elipsin içine çizer."""
+    """Draws the pattern only inside the given ellipse."""
     layer, mask = Image.new("RGBA", im.size, (0, 0, 0, 0)), Image.new("L", im.size, 0)
     draw(ImageDraw.Draw(layer))
     ImageDraw.Draw(mask).ellipse(shape, fill=255)
@@ -61,7 +61,7 @@ def _puffs(d: ImageDraw.ImageDraw, points, r: int, fill: str) -> None:
 
 
 def sleeping(zs: int = 3, breath: int = 0, breed: str = DEFAULT_BREED) -> Image.Image:
-    """Kıvrılmış uyuyan hayvan; zs = kaç tane z, breath = nefes alırken sırtın yükselmesi."""
+    """Curled-up sleeping pet; zs = number of z's, breath = how far the back rises while breathing."""
     b, cat = BREEDS[breed], kind(breed) == "cat"
     fur, dark, light, mark = b["fur"], b["dark"], b["light"], b.get("mark")
     line = dict(outline=OUTLINE, width=7) if fur in ("#FFFFFF", "#F6EDE3", "#FAF3E6") else {}
@@ -69,7 +69,7 @@ def sleeping(zs: int = 3, breath: int = 0, breed: str = DEFAULT_BREED) -> Image.
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     if not cat:
-        d.arc((330, 250, 505, 440), 250, 80, fill=dark, width=44)  # kuyruk
+        d.arc((330, 250, 505, 440), 250, 80, fill=dark, width=44)  # tail
     body = (120, 190 - breath, 480, 480)
     d.ellipse(body, fill=fur, **line)
 
@@ -86,12 +86,12 @@ def sleeping(zs: int = 3, breath: int = 0, breed: str = DEFAULT_BREED) -> Image.
             p.ellipse((250, 160 - breath, 380, 290), fill="#E8944A")
             p.ellipse((360, 210 - breath, 500, 330), fill="#3B3A40")
     _clip(im, body, pattern)
-    d.ellipse((250, 330, 480, 480), fill=_shade(fur), **line)  # arka bacak
-    if cat:  # kuyruk gövdenin önüne kıvrılır
+    d.ellipse((250, 330, 480, 480), fill=_shade(fur), **line)  # hind leg
+    if cat:  # the tail curls in front of the body
         d.arc((150, 300, 500, 500), 10, 115, fill=dark, width=42)
-    d.rounded_rectangle((60, 425, 330, 485), 30, fill=light, **line)  # ön patiler
+    d.rounded_rectangle((60, 425, 330, 485), 30, fill=light, **line)  # front paws
     if cat:
-        for x in (50, 165):  # dik kulaklar
+        for x in (50, 165):  # upright ears
             d.polygon([(x, 290), (x + 18, 165), (x + 95, 250)], fill=dark if mark == "siamese" else fur, **line)
             d.polygon([(x + 18, 262), (x + 25, 200), (x + 66, 245)], fill="#F2B5B5")
     elif b["ear"] == "point":
@@ -112,9 +112,9 @@ def sleeping(zs: int = 3, breath: int = 0, breed: str = DEFAULT_BREED) -> Image.
         d.arc((28, 305, 80, 350), 20, 160, fill=INK if fur != "#3B3A40" else "#E9E2D8", width=12)
         d.arc((118, 305, 180, 350), 20, 160, fill=INK if fur != "#3B3A40" else "#E9E2D8", width=12)
     else:
-        d.ellipse((10, 340, 165, 460), fill=light)  # burun çevresi
+        d.ellipse((10, 340, 165, 460), fill=light)  # muzzle
         d.ellipse((8, 345, 72, 395), fill=nose)
-        d.arc((95, 290, 160, 340), 20, 160, fill=INK if breed != "dog_labrador" else "#E9E2D8", width=13)  # kapalı göz
+        d.arc((95, 290, 160, 340), 20, 160, fill=INK if breed != "dog_labrador" else "#E9E2D8", width=13)  # closed eye
         if b["ear"] == "flop":
             d.ellipse((170, 235, 275, 420), fill=dark)
         elif b["ear"] == "curl":
@@ -131,7 +131,7 @@ def _shade(color: str) -> str:
 
 
 def head(background: str, badge: str = "", breed: str = DEFAULT_BREED) -> Image.Image:
-    """Uyanık yüz; renkli daire içinde."""
+    """Awake face inside a coloured circle."""
     b, cat = BREEDS[breed], kind(breed) == "cat"
     fur, dark, light, mark = b["fur"], b["dark"], b["light"], b.get("mark")
     nose = b.get("nose", INK)
@@ -206,7 +206,7 @@ def head(background: str, badge: str = "", breed: str = DEFAULT_BREED) -> Image.
             for y, dy in ((315, -18), (335, 4)):
                 d.line([(256 + s * 80, y), (256 + s * 178, y + dy)], fill="#F5EEE4" if fur == "#3B3A40" else "#8F857C", width=7)
     else:
-        d.rounded_rectangle((226, 345, 286, 440), 30, fill=PINK)  # dil
+        d.rounded_rectangle((226, 345, 286, 440), 30, fill=PINK)  # tongue
         d.ellipse((214, 252, 298, 312), fill=nose)
         d.ellipse((232, 262, 256, 276), fill="#EDB4B8" if nose == "#D4848C" else "#6B625C")
         d.line([(256, 305), (256, 345)], fill=pale, width=11)
@@ -225,7 +225,7 @@ def small(im: Image.Image, size: int = 64) -> Image.Image:
 
 
 def icons(breed: str) -> dict:
-    """Görev çubuğu simgeleri: uyku kareleri, alarm ve 'iyi değil'."""
+    """Tray icons: sleeping frames, alert and "not well"."""
     return {"frames": [small(sleeping(i, 14 if i in (1, 2) else 0, breed)) for i in range(4)],
             "alert": small(head("#DC2626", breed=breed)), "sick": small(head("#F0B414", "?", breed))}
 

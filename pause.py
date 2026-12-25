@@ -1,4 +1,4 @@
-"""Şüpheli bir programı kullanıcının isteğiyle duraklatır ve kaldığı yerden devam ettirir."""
+"""Pauses a suspicious program at the user's request and resumes it where it left off."""
 from __future__ import annotations
 
 import ctypes
@@ -9,7 +9,7 @@ import psutil
 
 from i18n import t
 
-# Dondurulurlarsa Windows'un kendisi kilitlenir veya kullanıcı bilgisayarı kullanamaz.
+# Freezing these would lock up Windows itself or leave the user unable to use the PC.
 PROTECTED = {"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe",
              "lsaiso.exe", "svchost.exe", "dwm.exe", "explorer.exe", "fontdrvhost.exe", "sihost.exe", "ctfmon.exe",
              "audiodg.exe", "logonui.exe", "taskmgr.exe", "msmpeng.exe", "memcompression", "conhost.exe",
@@ -24,13 +24,13 @@ _k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
 class PauseError(Exception):
-    """Kullanıcıya gösterilebilir hata."""
+    """An error that can be shown to the user."""
 
 
 def _critical(pid: int) -> bool:
     h = _k32.OpenProcess(QUERY_LIMITED, False, pid)
     if not h:
-        return True  # sorulamayan sürece dokunma
+        return True  # leave processes alone if they can't be queried
     try:
         flag = wintypes.BOOL()
         return not _k32.IsProcessCritical(h, ctypes.byref(flag)) or bool(flag.value)
@@ -58,7 +58,7 @@ def can_pause(pid: int) -> bool:
             pass
     except psutil.Error:
         return False
-    # Ad koruması yalnızca Windows klasöründeki gerçek dosyalar içindir; başka yerdeki "svchost.exe" sahtedir.
+    # Names are protected only for the real files in the Windows folder; an "svchost.exe" anywhere else is fake.
     root = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\"
     if name in PROTECTED and (not exe or not os.path.isabs(exe) or exe.startswith(root) or name == "msmpeng.exe"):
         return False
@@ -76,14 +76,14 @@ def _same(pid: int, created: float) -> psutil.Process:
 
 
 def pause(pid: int, created: float) -> list[list]:
-    """Programı ve başlattığı alt programları dondurur; [pid, başlama zamanı, ad] listesi döndürür."""
+    """Freezes the program and its child processes; returns a list of [pid, start time, name]."""
     p = _same(pid, created)
     if not can_pause(pid):
         raise PauseError(t("Bu, Windows'un veya bekçi köpeğinin ihtiyaç duyduğu bir program; duraklatırsam "
                            "bilgisayar kilitlenebilir."))
     done = []
     try:
-        p.suspend()  # önce ana program, yeni alt program başlatamasın
+        p.suspend()  # parent first, so it can't start new children
         done.append([p.pid, p.create_time(), p.name()])
     except psutil.Error:
         raise PauseError(t("Windows bu programı duraklatmama izin vermedi.")) from None
@@ -102,9 +102,9 @@ def pause(pid: int, created: float) -> list[list]:
 
 
 def resume(items: list[list]) -> list[list]:
-    """Dondurulanları devam ettirir; devam ettirilemeyip hâlâ çalışanları döndürür."""
+    """Resumes frozen processes; returns the ones still running that couldn't be resumed."""
     left = []
-    for pid, created, name in reversed(items):  # önce alt programlar
+    for pid, created, name in reversed(items):  # children first
         try:
             p = _same(pid, created)
         except PauseError:

@@ -1,4 +1,4 @@
-"""Disk nöbetçileri: toplu dosya değişikliği, alışılmadık yazma, dolan disk ve arıza belirtileri."""
+"""Disk watchers: bulk file changes, unusual writes, a disk filling up and signs of failure."""
 from __future__ import annotations
 
 import json
@@ -19,18 +19,18 @@ from guards import HKCU, TRAP_DIRS, top_writers
 from i18n import t
 
 # --------------------------------------------------------------------------
-# Belgelerde toplu değişiklik
+# Bulk document changes
 # --------------------------------------------------------------------------
 
 ZIP, OLE = (b"PK",), (b"\xd0\xcf\x11\xe0", b"PK")
-# Uzantı -> dosyanın ilk baytları (None = denetlenemez, sadece sayılır)
+# Extension -> first bytes of the file (None = can't be checked, only counted)
 DOC_TYPES: dict[str, tuple | None] = {
     ".docx": OLE, ".xlsx": OLE, ".pptx": OLE, ".doc": None, ".xls": None, ".ppt": OLE, ".odt": ZIP, ".ods": ZIP,
     ".pdf": (b"%PDF",), ".jpg": (b"\xff\xd8",), ".jpeg": (b"\xff\xd8",), ".png": (b"\x89PNG",), ".gif": (b"GIF8",),
     ".zip": ZIP, ".heic": None, ".mp4": None, ".mov": None, ".txt": None, ".csv": None, ".rtf": None, ".psd": (b"8BPS",),
 }
 CREATED, DELETED, MODIFIED, RENAMED_FROM, RENAMED_TO = 1, 2, 3, 4, 5
-CLOUD_ONLY = 0x400000 | 0x1000  # içeriği bulutta olan dosya; açmak indirmeyi başlatır
+CLOUD_ONLY = 0x400000 | 0x1000  # file whose content is in the cloud; opening it would start a download
 
 
 def user_folders() -> list[Path]:
@@ -44,7 +44,7 @@ def user_folders() -> list[Path]:
 
 
 def looks_broken(path: str, ext: str) -> bool:
-    """Dosyanın ilk baytları türüne uymuyor mu? (şifrelenen dosyalarda böyle olur)"""
+    """Do the file's first bytes not match its type? (This happens to encrypted files.)"""
     magic = DOC_TYPES.get(ext)
     if not magic:
         return False
@@ -54,13 +54,13 @@ def looks_broken(path: str, ext: str) -> bool:
             return False
         with open(path, "rb") as f:
             head = f.read(8)
-        return any(head) and not head.startswith(magic)  # tümü sıfır: henüz yazılıyor
+        return any(head) and not head.startswith(magic)  # all zeros: still being written
     except OSError:
         return False
 
 
 class FileWatcher:
-    """Belgeler, Masaüstü ve Resimler'de kısa sürede çok sayıda belgenin değişmesini yakalar."""
+    """Catches many documents changing in a short time in Documents, Desktop and Pictures."""
     name = "Belge değişiklikleri"
     setting = "watch_files"
     WINDOW = 60
@@ -71,7 +71,7 @@ class FileWatcher:
         self.events: deque[tuple[float, int, str]] = deque(maxlen=50_000)
         self.threads: dict[Path, threading.Thread] = {}
         self.overflow = 0.0
-        self.changed: dict[str, tuple[float, str, str]] = {}  # eski yol -> (zaman, şimdiki yol, ne oldu)
+        self.changed: dict[str, tuple[float, str, str]] = {}  # old path -> (time, current path, what happened)
         self.created: dict[str, float] = {}
         self.renaming = ""
 
@@ -85,7 +85,7 @@ class FileWatcher:
                     h, 65536, True, win32con.FILE_NOTIFY_CHANGE_FILE_NAME | win32con.FILE_NOTIFY_CHANGE_LAST_WRITE)
                 now = time.time()
                 if not changes:
-                    self.overflow = now  # Windows'un arabelleği taştı: çok fazla değişiklik oldu
+                    self.overflow = now  # Windows' buffer overflowed: too many changes
                 for action, rel in changes:
                     self.events.append((now, action, str(folder / rel)))
         finally:
@@ -117,7 +117,7 @@ class FileWatcher:
                 if os.path.splitext(old)[1].lower() in DOC_TYPES and old not in self.created:
                     self.changed[old] = (when, path, "renamed")
                 else:
-                    self.created[path] = when  # programlar güvenli kayıt için geçici dosyayı yeniden adlandırır
+                    self.created[path] = when  # programs rename a temporary file to save safely
             elif ext in DOC_TYPES:
                 if action == CREATED:
                     self.created[path] = when
@@ -172,11 +172,11 @@ class FileWatcher:
 
 
 # --------------------------------------------------------------------------
-# Alışılmadık yazma
+# Unusual writes
 # --------------------------------------------------------------------------
 
 class WriteWatcher:
-    """Daha önce çok yazmamış bir program kısa sürede çok veri yazarsa haber verir."""
+    """Reports a program that suddenly writes a lot of data and hasn't done so before."""
     name = "Diske yazma"
     setting = "watch_disk_writes"
     every, WINDOW = 30, 300
@@ -208,7 +208,7 @@ class WriteWatcher:
         now, cur, step = time.time(), self.reader(), Counter()
         for key, (exe, total) in cur.items():
             before = self.last.get(key)
-            if before is None:  # yeni açılan program sıfırdan sayılır; eskiden beri çalışan için başlangıç noktası alınır
+            if before is None:  # new programs count from zero; ones already running get a starting point
                 before = 0 if self.last and now - key[1] < self.every * 2 else total
             if exe and total > before:
                 step[exe] += total - before
@@ -242,7 +242,7 @@ class WriteWatcher:
 
 
 # --------------------------------------------------------------------------
-# Boş alan ve disk sağlığı
+# Free space and disk health
 # --------------------------------------------------------------------------
 
 def fixed_drives() -> dict[str, tuple[int, int]]:
@@ -270,7 +270,7 @@ class DiskWatcher:
     name = "Disk durumu"
     setting = "watch_disk_health"
     every, HEALTH_EVERY = 300, 6 * 3600
-    DROP = 30e9  # bir saatte bu kadar azalırsa haber ver
+    DROP = 30e9  # report when free space drops this much in an hour
 
     def __init__(self, app, space=fixed_drives, health=disk_health):
         self.app, self.space, self.health = app, space, health
@@ -314,7 +314,7 @@ class DiskWatcher:
 
     def check_health(self) -> None:
         disks = self.health()
-        bad = [d for d in disks if d["health"] in (1, 2)]  # 1 = uyarı, 2 = sağlıksız; bilinmeyen sayılmaz
+        bad = [d for d in disks if d["health"] in (1, 2)]  # 1 = warning, 2 = unhealthy; unknown doesn't count
         self.app.state.set("disk_health", "sorunlu" if bad else "sağlıklı" if disks and all(
             d["health"] == 0 for d in disks) else "bilinmiyor")
         warned = self.app.state.data.get("bad_disks", {})
@@ -332,7 +332,7 @@ FAILURE_COMMENT = ("Bu bir saldırı değil, donanım sorunu olabilir. Disk anid
 
 
 def disk_event_handlers() -> dict:
-    """Windows'un Sistem günlüğüne yazdığı disk hataları. Aynı numarayı başka kaynaklar da kullanır."""
+    """Disk errors Windows writes to the System log. Other sources use the same event IDs."""
     def handler(provider: str, sev: int, what: str):
         def h(ev):
             if not ev["provider"].lower().endswith(provider):

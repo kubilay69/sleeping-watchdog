@@ -1,4 +1,4 @@
-"""Yeni kurulan programları ve Defender istisna listesini izler. Hiçbir şeyi değiştirmez."""
+"""Watches newly installed programs and Defender's exclusion list. Changes nothing."""
 from __future__ import annotations
 
 import os
@@ -23,13 +23,13 @@ EXCLUSION_KINDS = {"Paths": "Klasör veya dosya", "Extensions": "Dosya uzantıs�
 
 
 def base_name(name: str) -> str:
-    """'Git 2.51.0 (x64)' ve 'Git 2.52.0 (x64)' aynı programdır."""
+    """'Git 2.51.0 (x64)' and 'Git 2.52.0 (x64)' are the same program."""
     s = re.sub(r"\(.*?\)|\b(x64|x86|64-bit|32-bit|version|s\u00fcr\u00fcm|update)\b|\bv?\d+([.\-_]\d+)*\b", " ", name.lower())
     return " ".join(re.sub(r"[^\w+#&]+", " ", s).split()) or name.lower()
 
 
 def installed_programs() -> dict[str, dict]:
-    """'Yüklü uygulamalar'da görünen masaüstü programları (Microsoft Store uygulamaları hariç)."""
+    """Desktop programs listed under "Installed apps" (without Microsoft Store apps)."""
     out = {}
     for hive, path, label in UNINSTALL:
         try:
@@ -53,7 +53,7 @@ def installed_programs() -> dict[str, dict]:
                             "name": name, "version": str(get("DisplayVersion") or ""), "publisher": str(get("Publisher") or ""),
                             "folder": str(get("InstallLocation") or "").strip('" '), "icon": str(get("DisplayIcon") or "")}
                 except OSError:
-                    continue  # okurken kaldırılmış
+                    continue  # uninstalled while we were reading
     return out
 
 
@@ -73,11 +73,11 @@ class ProgramWatcher:
         cur = self.read()
         known = self.app.state.data.get("programs")
         names = {base_name(p["name"]) for p in cur.values()}
-        if known is None:  # ilk çalışma: kurulu olanları öğren
+        if known is None:  # first run: learn what is installed
             self.app.state.set("programs", sorted(names))
             return
         new = {base_name(p["name"]): p for p in cur.values() if base_name(p["name"]) not in known}
-        ready = [n for n in new if n in self.pending]  # kurulum kaydı tamamlansın diye bir tur bekle
+        ready = [n for n in new if n in self.pending]  # wait one round for the installer to finish registering
         self.pending = set(new)
         for n in ready[:3]:
             self.app.raise_alert(self.describe(new[n]))
@@ -108,7 +108,7 @@ class ProgramWatcher:
 
 
 def defender_exclusions() -> dict[str, str] | None:
-    """{'Paths|C:\\x': 'Paths'}; okuma izni yoksa None (Windows bunu yalnızca yöneticilere gösterir)."""
+    """{'Paths|C:\\x': 'Paths'}; None without read permission (Windows shows this only to administrators)."""
     out = {}
     for root in EXCLUSION_ROOTS:
         for kind in EXCLUSION_KINDS:
@@ -124,7 +124,7 @@ def defender_exclusions() -> dict[str, str] | None:
 
 
 def risky_exclusion(key: str) -> bool:
-    """Zararlı programların kolayca yerleşebileceği kadar geniş istisna mı?"""
+    """Is the exclusion broad enough for malware to settle in easily?"""
     kind, value = key.split("|", 1)
     if kind == "Extensions":
         return value.lower().strip("*.") in {"exe", "dll", "scr", "bat", "cmd", "ps1", "js", "vbs", "msi", "com", ""}
@@ -147,7 +147,7 @@ class ExclusionWatcher:
 
     def poll(self) -> None:
         cur = self.read()
-        if cur is None:  # yönetici değil; karnede 'bakamadım' olarak görünür
+        if cur is None:  # not an administrator; the report card shows it as "couldn't check"
             return
         known = self.app.state.data.get("defender_exclusions")
         if known is not None:

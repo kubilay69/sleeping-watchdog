@@ -1,5 +1,5 @@
-"""Çalıştır: .venv\\Scripts\\python.exe -m unittest tests.test_kopuk
-Geçici klasör kullanır; gerçek ayarlara, günlüğe, Belgeler klasörüne ve Telegram'a dokunmaz."""
+"""Run: .venv\\Scripts\\python.exe -m unittest tests.test_kopuk
+Uses a temporary folder; never touches the real settings, log, Documents folder or Telegram."""
 import ast
 import datetime as D
 import os
@@ -38,7 +38,7 @@ SVC = r"C:\Windows\System32\svchost.exe"
 
 
 class Fake(w.Watchdog):
-    """Gerçek uyarı akışı; simge, pencere ve ses yerine kayıt tutar."""
+    """The real alert flow, with recorders instead of the icon, window and sound."""
 
     def __init__(self):
         w.STATE_FILE.unlink(missing_ok=True)
@@ -106,7 +106,7 @@ class Logon(unittest.TestCase):
         self.r.local_fails.clear()
         self.feed([fail(str(p))] * 6)
         self.assertEqual(self.app.barks, [])
-        p.write_bytes(b"MZ degistirilmis")  # imzasız dosya değişince güven biter
+        p.write_bytes(b"MZ degistirilmis")  # trust ends when an unsigned file changes
         self.app.cooldowns.clear()
         self.feed([fail(str(p))] * 5)
         self.assertEqual(self.app.barks, [HIGH])
@@ -264,7 +264,7 @@ class Translation(unittest.TestCase):
         i18n.set_pet("dog")
 
     def test_cat_never_barks(self):
-        """Köpekten söz eden her metnin kedi karşılığı olmalı (ırk adları hariç)."""
+        """Every text that mentions a dog needs a cat version (except breed names)."""
         dog = re.compile(r"köpe|havla|\bhav\b|🐶|🐕|\bdogs?\b|\bbark|woof|watchdog", re.I)
         fine = {"Watchdog başladı", "🐶 Köpek"} | {b["name"] for b in art.BREEDS.values()}
         need = {k for k, v in i18n.EN.items() if (dog.search(k) or dog.search(v)) and k not in fine}
@@ -278,14 +278,14 @@ class Translation(unittest.TestCase):
         self.assertIn("errors.log", w.advice_for(i18n.t("Köpek yeniden başlatıldı")))
 
     def test_catalog(self):
-        """Yer tutucular aynı mı, İngilizce metinde Türkçe kalmış mı?"""
+        """Do the placeholders match, and is there any Turkish left in the English texts?"""
         fields = [(k, v, *(sorted({f[1] for f in string.Formatter().parse(x) if f[1]}) for x in (k, v)))
                   for k, v in i18n.EN.items()]
         self.assertEqual([k for k, v, a, b in fields if a != b], [])
         self.assertEqual([v for v in i18n.EN.values() if TURKISH & set(v)], [])
 
     def test_every_text_is_translated(self):
-        """Kodda Türkçe karakter içeren her metin sözlükte olmalı (açıklama ve test çıktıları hariç)."""
+        """Every string with Turkish letters must be in the catalog (except docstrings and self-test output)."""
         internal = {"yöneticiler", "uzak masaüstü kullanıcıları", "portu açıldı", "disk okunamadı", "programlar okunamadı", "— her şey sakin", "görevler okunamadı",
                     "aygıtlar okunamadı", "imza okunamadı", "Köpük", "Türkçe", "Başlangıç klasörü\\"}
         prefixes = {k for k, _ in w.ADVICE + w.COMMENTS}
@@ -342,7 +342,7 @@ class Translation(unittest.TestCase):
             self.assertNotEqual(w.advice_for(x.title), i18n.t(w.ADVICE[-1][1]), x.title)
 
     def test_windows_open_in_both_languages(self):
-        """Gerçek pencereleri iki dilde de kurar; çevrilmemiş veya eksik parça kalmamalı."""
+        """Builds the real windows in both languages; nothing may be untranslated or missing."""
         for lang in ("tr", "en"):
             a = Fake()
             a.cfg["language"] = lang
@@ -413,7 +413,7 @@ class Translation(unittest.TestCase):
         t = guards.RansomTrap(a, d)
         t.poll()
         self.assertTrue((d / "_Watchdog trap - DO NOT DELETE" / "READ ME.txt").exists())
-        i18n.set_language("tr")  # dil değişse de tuzak tanınır ve kaldırılır
+        i18n.set_language("tr")  # the trap is still recognized and removed after a language change
         t.poll()
         a.cfg["ransomware_trap"] = False
         t.poll()
@@ -469,14 +469,14 @@ class Programs(unittest.TestCase):
                 x.next = 0
                 x.poll()
         poll(3)
-        self.assertEqual(a.raised, [])  # ilk turda öğrenir
+        self.assertEqual(a.raised, [])  # learns in the first round
         cur.clear()
         cur["k2"] = self.prog("Git 2.52.0 (x64)")
         poll(3)
-        self.assertEqual(a.raised, [])  # güncelleme yeni program sayılmaz
+        self.assertEqual(a.raised, [])  # an update isn't a new program
         cur["k3"] = self.prog("Eclipse Temurin JDK", EDGE + ",0")
         poll()
-        self.assertEqual(a.raised, [])  # kurulum bitsin diye bir tur bekler
+        self.assertEqual(a.raised, [])  # waits one round for the installation to finish
         poll(3)
         self.assertEqual([r.detail for r in a.raised], ["Eclipse Temurin JDK"])
         r = a.raised[0]
@@ -500,7 +500,7 @@ class Programs(unittest.TestCase):
         x.poll()
         self.assertEqual([(r.severity, r.detail) for r in a.raised], [(HIGH, ".exe")])
         self.assertIn("çok geniş", a.raised[0].comment)
-        cur = None  # okunamazsa ne unutur ne havlar
+        cur = None  # if it can't be read, it neither forgets nor barks
         x.poll()
         self.assertEqual(len(a.raised), 1)
         self.assertTrue(programs.risky_exclusion("Paths|C:\\") and programs.risky_exclusion("Paths|%TEMP%\\*"))
@@ -518,8 +518,8 @@ class Card(unittest.TestCase):
         self.assertLess(worse, 70)
         self.assertEqual(sum(i.ok is False for i in items), 2)
         self.assertEqual(card.grade({**self.GOOD, "rt": False, "av": ["Başka AV"]})[0], 100)
-        self.assertEqual(card.grade({**self.GOOD, "bl": None, "uac": None})[0], 100)  # bilinmeyen puanı düşürmez
-        self.assertIsNone(card.grade({})[0])  # bilgi yoksa puan uydurma
+        self.assertEqual(card.grade({**self.GOOD, "bl": None, "uac": None})[0], 100)  # unknowns don't lower the score
+        self.assertIsNone(card.grade({})[0])  # no information, no made-up score
 
     def test_real_pc(self):
         score, items = card.grade(card.collect())
@@ -533,7 +533,7 @@ class Tasks(unittest.TestCase):
         t = guards.TaskWatcher(a)
         n = r"\Up 1.2{75562A72-4D5B-4FD2-9DF2-30F40191D297}"
         t.check({n: xml(EDGE)})
-        t.check({r"\Up 1.3{85562A72-4D5B-4FD2-9DF2-30F40191D297}": xml(EDGE)})  # yalnızca sürüm değişti
+        t.check({r"\Up 1.3{85562A72-4D5B-4FD2-9DF2-30F40191D297}": xml(EDGE)})  # only the version changed
         self.assertEqual(a.raised, [])
         t.check({r"\Kotu": xml("powershell.exe", "-enc AAAA")})
         self.assertEqual(a.raised[-1].title, "Yeni zamanlanmış görev")
@@ -574,7 +574,7 @@ class Trap(unittest.TestCase):
         for x in f.iterdir():
             x.unlink()
         f.rmdir()
-        guards.RansomTrap(a, d).poll()  # Köpük kapalıyken silinmiş
+        guards.RansomTrap(a, d).poll()  # deleted while the dog wasn't running
         self.assertEqual(len(a.raised), 2)
 
     def test_disable_removes_only_ours(self):
@@ -603,7 +603,7 @@ class Trap(unittest.TestCase):
 
 class DiskTest(unittest.TestCase):
     def files(self, n, ext=".jpg", head=b"\xff\xd8\xff\xe0"):
-        """Gerçek klasör dinleyicisiyle: önceden var olan n dosya."""
+        """With the real folder listener: n files that already exist."""
         d, a = Path(tempfile.mkdtemp(dir=TMP)), Fake()
         for i in range(n):
             (d / f"f{i}{ext}").write_bytes(head + b"icerik" * 20)
@@ -636,11 +636,11 @@ class DiskTest(unittest.TestCase):
 
     def test_normal_use_is_silent(self):
         d, a, f = self.files(20)
-        for i in range(60):  # yeni dosya kopyalamak
+        for i in range(60):  # copying new files
             (d / f"yeni{i}.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"a" * 50)
-        for i in range(5):  # birkaç fotoğrafı düzenlemek
+        for i in range(5):  # editing a few photos
             (d / f"f{i}.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"b" * 50)
-        for i in range(60):  # belge olmayan dosyalar
+        for i in range(60):  # files that aren't documents
             (d / f"kod{i}.py").write_text("x")
             (d / f"kod{i}.py").unlink()
         self.poll(f)
@@ -661,7 +661,7 @@ class DiskTest(unittest.TestCase):
             r.next = 0
             r.poll()
         tick()
-        self.assertEqual(a.raised, [])  # eskiden yazılmış veri sayılmaz
+        self.assertEqual(a.raised, [])  # data written earlier doesn't count
         now[(1, 0.0)] = (EDGE, 6e9)
         tick()
         self.assertEqual([x.severity for x in a.raised], [LOW])
@@ -707,11 +707,11 @@ class PauseTest(unittest.TestCase):
         self.assertFalse(pause.can_pause(4))
 
     def test_pause_and_resume_real_process(self):
-        """Kendi başlattığımız, sürekli dosyaya yazan bir programla."""
+        """With a program we start ourselves that keeps writing to a file."""
         out = TMP / f"yaz{time.time_ns()}"
         src = TMP / "yazici.py"
         src.write_text(f"import time\nwhile True:\n    open({str(out)!r},'ab').write(b'x'*1000)\n    time.sleep(.02)\n")
-        # Ara süreç kapanır; böylece yazıcı bizim alt sürecimiz sayılmaz (kendi ailemizi duraklatmıyoruz).
+        # The middle process exits, so the writer isn't our child (we never pause our own family).
         import subprocess
         base = getattr(sys, "_base_executable", sys.executable)
         pid = int(subprocess.run([base, "-c", "import subprocess,sys;print(subprocess.Popen([sys.executable,sys.argv[1]],"
@@ -728,11 +728,11 @@ class PauseTest(unittest.TestCase):
             self.assertTrue(grows())
             a = Fake()
             with self.assertRaises(pause.PauseError):
-                a.pause_process(pid, p.create_time() - 100)  # PID başka programa geçmiş gibi
+                a.pause_process(pid, p.create_time() - 100)  # as if the PID now belonged to another program
             a.pause_process(pid, p.create_time())
             time.sleep(.1)
             self.assertFalse(grows())
-            a.state = w.State()  # Köpük yeniden başladı
+            a.state = w.State()  # the dog restarted
             self.assertEqual(len(a.paused_groups()), 1)
             a.resume_process(a.paused_groups()[0])
             self.assertTrue(grows())
@@ -758,7 +758,7 @@ class Usb(unittest.TestCase):
         now["usb-disk:B"] = disk
         u.poll()
         self.assertEqual(a.barks, [MEDIUM])
-        replug(1)  # uykudan dönüşte anlık kopma
+        replug(1)  # brief disconnect on wake-up
         self.assertEqual(len(a.barks), 1)
         replug(3)
         self.assertEqual(len(a.barks), 2)

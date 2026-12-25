@@ -1,4 +1,4 @@
-"""Watchdog modüllerinin ortak parçaları."""
+"""Shared parts of the Watchdog modules."""
 from __future__ import annotations
 
 import winreg
@@ -23,16 +23,16 @@ class Alert:
     severity: int
     title: str
     detail: str = ""
-    key: str | None = None  # aynı anahtar cooldown süresince tekrar uyarmaz
+    key: str | None = None  # the same key doesn't alert again during the cooldown
     when: datetime = field(default_factory=datetime.now)
     seen: bool = False
-    facts: list[str] = field(default_factory=list)  # teknik ayrıntı satırları
-    advice: str | None = None  # doluysa ADVICE listesindeki genel açıklamanın yerine geçer
-    comment: str = ""  # en sonda gösterilen sade yorum
-    trust_key: str | None = None  # doluysa pencerede "Bunu tanıyorum" düğmesi çıkar
+    facts: list[str] = field(default_factory=list)  # technical detail lines
+    advice: str | None = None  # if set, replaces the general advice from the ADVICE list
+    comment: str = ""  # plain-language comment shown at the end
+    trust_key: str | None = None  # if set, the window shows an "I know this one" button
     trust_label: str = ""
-    suspects: list[tuple] = field(default_factory=list)  # (pid, başlama zamanı, ad): "Duraklat" düğmesi çıkar
-    quiet: bool = False  # pencerede görünür ama havlatmaz (haftalık özet gibi)
+    suspects: list[tuple] = field(default_factory=list)  # (pid, start time, name): shows a "Pause" button
+    quiet: bool = False  # shown in the window without barking (e.g. the weekly report)
 
 
 def reg_get(hive, path: str, name: str):

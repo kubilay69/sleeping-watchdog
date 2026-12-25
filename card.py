@@ -1,4 +1,4 @@
-"""Güvenlik karnesi: bilgisayarın temel korumalarına bakar ve 100 üzerinden puan verir. Hiçbir şeyi değiştirmez."""
+"""Security report card: checks the PC's basic protection and scores it out of 100. Changes nothing."""
 from __future__ import annotations
 
 import json
@@ -24,7 +24,7 @@ $b=(New-Object -ComObject Shell.Application).NameSpace($env:SystemDrive).Self.Ex
 
 @dataclass
 class Item:
-    ok: bool | None  # None: bakılamadı, puana katılmaz
+    ok: bool | None  # None: couldn't be checked, not counted in the score
     weight: int
     text: str
     fix: str = ""
@@ -60,7 +60,7 @@ def collect(disk_health: str = "bilinmiyor") -> dict:
 
 
 def grade(d: dict) -> tuple[int | None, list[Item]]:
-    """(puan, maddeler); bakılamayan maddeler puanı ne artırır ne düşürür."""
+    """(score, items); items that couldn't be checked neither raise nor lower the score."""
     items = []
 
     def add(ok, weight, good, bad, fix="", link=""):
@@ -106,7 +106,7 @@ def grade(d: dict) -> tuple[int | None, list[Item]]:
             t("Defender'da çok geniş istisna var: {0}", ", ".join(risky[:3])),
             t("Zararlı dosyalar burada fark edilmeden durabilir. Sen eklemediysen kaldır."), "windowsdefender://threatsettings/")
     known = [i for i in items if i.ok is not None]
-    if sum(i.weight for i in known) < 40:  # bu kadar az bilgiyle puan yanıltıcı olur
+    if sum(i.weight for i in known) < 40:  # a score based on this little information would be misleading
         return None, items
     return round(100 * sum(i.weight for i in known if i.ok) / sum(i.weight for i in known)), items
 

@@ -1,7 +1,7 @@
-"""Watchdog - görev çubuğunda uyuyan bekçi köpeği.
+"""Watchdog - a guard dog that naps in the tray.
 
-Şüpheli bir olay olduğunda havlar, bildirim gösterir ve olayı günlüğe yazar.
-Sadece uyarır; hiçbir şeyi engellemez veya değiştirmez.
+When something suspicious happens it barks, shows a notification and logs the event.
+It only warns; it never blocks or changes anything by itself.
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ import settings
 from common import CREATE_NO_WINDOW, HIGH, LOW, MEDIUM, Alert, sev_name
 from i18n import t
 
-FROZEN = getattr(sys, "frozen", False)  # Watchdog.exe olarak kurulmuş mu?
+FROZEN = getattr(sys, "frozen", False)  # installed as Watchdog.exe?
 if FROZEN:
     APP_DIR = Path(sys.executable).resolve().parent
     ASSET_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR)) / "assets"
@@ -61,7 +61,7 @@ else:
     ASSET_DIR = APP_DIR / "assets"
     DATA_DIR = APP_DIR / "data"
     CONFIG_FILE = APP_DIR / "config.json"
-if os.environ.get("WATCHDOG_DATA_DIR"):  # testler gerçek ayarlara ve günlüğe dokunmasın
+if os.environ.get("WATCHDOG_DATA_DIR"):  # keeps tests away from the real settings and log
     DATA_DIR = Path(os.environ["WATCHDOG_DATA_DIR"])
     CONFIG_FILE = DATA_DIR / "config.json"
 EVENT_LOG = DATA_DIR / "events.log"
@@ -109,7 +109,7 @@ DEFAULT_CONFIG = {
 
 
 # --------------------------------------------------------------------------
-# Yardımcılar
+# Helpers
 # --------------------------------------------------------------------------
 
 def log_error(where: str) -> None:
@@ -127,11 +127,11 @@ def load_config() -> dict:
         cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
     except Exception:
         log_error("config")
-        try:  # bozuk dosyayı sakla; ayarlar kaydedilirse kullanıcının yazdıkları kaybolmasın
+        try:  # keep the broken file, so saving settings doesn't lose what the user wrote
             CONFIG_FILE.with_suffix(".bozuk.json").write_bytes(CONFIG_FILE.read_bytes())
         except OSError:
             pass
-    # Elle yazılmış hatalı değerler köpeği durdurmasın: geçersiz olan varsayılana döner.
+    # Bad hand-written values shouldn't stop the dog: invalid ones fall back to the default.
     for key in settings.FIELDS:
         try:
             clean, errors = settings.validate({key: settings.to_form(key, cfg[key])})
@@ -153,7 +153,7 @@ def dog_is_named() -> bool:
     try:
         return "dog_name" in json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return True  # dosya bozuksa isim sormak yerine varsayılanla devam et
+        return True  # if the file is broken, continue with the default instead of asking for a name
 
 
 def save_config(cfg: dict) -> None:
@@ -163,7 +163,7 @@ def save_config(cfg: dict) -> None:
 
 
 class State:
-    """Kalıcı durum: öğrenilmiş programlar, açılış kayıtları, son olay numaraları."""
+    """Persistent state: learned programs, startup entries, last event numbers."""
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -188,7 +188,7 @@ class State:
             self.save()
 
 
-# Her uyarı türü için sade bir "ne yapmalıyım" açıklaması (başlığın başıyla eşleşir).
+# Plain "what should I do" advice for each kind of alert (matched by the start of the title).
 ADVICE = [
     ("Test alarmı", "Her şey çalışıyor. Yapman gereken bir şey yok."),
     ("Uzak masaüstü oturumu açıldı", "Bunu sen yapmadıysan ciddi: hemen Wi-Fi'ı kapat, şifreni değiştir "
@@ -247,7 +247,7 @@ ADVICE = [
     ("", "Tanımadığın bir şeyse bana sor."),
 ]
 
-# Kaynağı incelenemeyen uyarılar için en sonda gösterilen yorum.
+# Closing comment for alerts whose source can't be inspected.
 COMMENTS = [
     ("Uzak masaüstü oturumu açıldı", "Biri şifreni bilerek giriş yaptı. Bu sen değilsen şifren ele geçmiş demektir."),
     ("Uzaktan giriş denemesi", "Giriş başarısız oldu, yani içeri giremediler. Adres 192.168 veya 10 ile başlıyorsa "
@@ -314,7 +314,7 @@ def proc_name(pid: int | None) -> str:
 
 
 def proc_facts(pid: int | None) -> tuple[list[str], str, "analysis.FileInfo | None"]:
-    """Çalışan bir programın (teknik satırlar, yorum, dosya bilgisi) özeti."""
+    """Summary of a running program: (technical lines, comment, file info)."""
     if not pid or pid == 4:
         return [t("Program: Windows çekirdeği (System)")], t("Bunu Windows'un kendisi yönetiyor."), None
     try:
@@ -340,14 +340,14 @@ def sid_to_name(sid: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Görseller ve ses
+# Images and sound
 # --------------------------------------------------------------------------
 
-SOUNDS = {"dog": ("bark.wav", "bark_soft.wav"), "cat": ("meow.wav", "meow_soft.wav")}  # (normal, kısık)
+SOUNDS = {"dog": ("bark.wav", "bark_soft.wav"), "cat": ("meow.wav", "meow_soft.wav")}  # (normal, soft)
 
 
 def make_soft(kind: str) -> None:
-    """Sesin ilk havlamasını/miyavını kısık olarak ayrı bir dosyaya yazar."""
+    """Writes the first bark or meow of the sound, softened, to a separate file."""
     import array
     loud, soft = SOUNDS[kind]
     with wave.open(str(ASSET_DIR / loud), "rb") as r:
@@ -363,7 +363,7 @@ def make_soft(kind: str) -> None:
 
 
 class DogIcon(pystray.Icon):
-    """Animasyonda her kare için geçici dosya yazılmasın diye simge tutamaçlarını saklar."""
+    """Keeps icon handles so the animation doesn't write a temporary file for every frame."""
     _handles: dict[int, int] = {}
 
     def _release_icon(self):
@@ -380,7 +380,7 @@ class DogIcon(pystray.Icon):
 
 
 def make_bark(path: Path) -> None:
-    """Basit bir 'hav hav' sesi sentezler. assets/bark.wav'ı istediğin sesle değiştirebilirsin."""
+    """Synthesizes a simple "woof woof". You can replace assets/bark.wav with any sound you like."""
     sr = 22050
     rnd = random.Random(7)
 
@@ -409,7 +409,7 @@ def make_bark(path: Path) -> None:
 
 
 def promote_tray_icon(state: "State") -> bool:
-    """Windows 11 yeni simgeleri gizler; köpeği bir kereliğine görev çubuğuna sabitler."""
+    """Windows 11 hides new icons; pins the dog to the taskbar once."""
     if state.data.get("tray_promoted"):
         return True
     root = r"Control Panel\NotifyIconSettings"
@@ -438,7 +438,7 @@ def promote_tray_icon(state: "State") -> bool:
 
 
 def ensure_assets() -> None:
-    if FROZEN:  # kurulu sürümde varlıklar paketin içinde gelir
+    if FROZEN:  # in the installed version the assets come inside the package
         return
     ASSET_DIR.mkdir(exist_ok=True)
     if not (ASSET_DIR / "bark.wav").exists():
@@ -449,7 +449,7 @@ def ensure_assets() -> None:
 
 
 # --------------------------------------------------------------------------
-# Windows olay günlüğü izleyicisi
+# Windows event log watcher
 # --------------------------------------------------------------------------
 
 NS = {"e": "http://schemas.microsoft.com/win/2004/08/events/event"}
@@ -498,14 +498,14 @@ class EventLogWatcher:
             stored = app.state.data["last_records"].get(channel)
             if stored is None:
                 self.last = latest
-            elif latest < stored:  # günlük temizlenmiş
+            elif latest < stored:  # the log was cleared
                 self.last = 0
             else:
                 self.last = stored
         except pywintypes.error as e:
             self.enabled = False
             self.error = e.strerror
-            self.missing = e.winerror == 15007  # bu bilgisayarda böyle bir günlük yok
+            self.missing = e.winerror == 15007  # this PC has no such log
             self.last = 0
 
     def _latest(self) -> int:
@@ -553,9 +553,9 @@ class EventLogWatcher:
                 self.app.state.save()
 
 
-# --- Olay yorumlayıcıları ---------------------------------------------------
+# --- Event interpreters ---------------------------------------------------
 
-LOCAL_LOGON_TYPES = {"2", "7", "11"}  # klavye başında, kilit ekranı, önbellekli
+LOCAL_LOGON_TYPES = {"2", "7", "11"}  # at the keyboard, lock screen, cached
 LOGON_TYPE_NAMES = {"2": "yerel", "3": "ağ", "7": "kilit açma", "8": "ağ (düz metin)",
                     "10": "uzak masaüstü", "11": "önbellekli"}
 
@@ -586,15 +586,15 @@ def _in_dir(path: str, *env_names: str) -> bool:
 
 @dataclass
 class FailedLogon:
-    """Tek bir başarısız yerel girişin (4625) kaynağı."""
+    """Source of a single failed local login (4625)."""
     when: float
     user: str
-    path: str  # denemeyi yapan programın tam yolu ("" = Windows bildirmedi)
+    path: str  # full path of the program that tried ("" = not reported by Windows)
     pid: int
     logon_type: str
     reason_code: str
     via: str  # LogonProcessName
-    parents: str = ""  # onu başlatan programlar; süreç kapandıysa boş
+    parents: str = ""  # the programs that started it; empty if the process has closed
     headless: bool = False
 
     @classmethod
@@ -614,12 +614,12 @@ class FailedLogon:
         return f
 
     def _look_up_live(self) -> None:
-        """Süreç hâlâ çalışıyorsa onu kimin başlattığını bulur."""
+        """Finds what started the process, if it is still running."""
         if not self.pid or not self.path:
             return
         try:
             p = psutil.Process(self.pid)
-            # PID başka bir programa verilmiş olabilir: ad ve başlangıç zamanı tutmalı
+            # the PID may have been reused: name and start time must match
             if p.name().lower() != self.exe or p.create_time() > self.when + 1:
                 return
             self.parents = " ← ".join(x.name() for x in p.parents()[:4])
@@ -640,7 +640,7 @@ class FailedLogon:
 
     @property
     def kind(self) -> str:
-        # Sadece yönetici yetkisiyle yazılabilen klasörlerdeki programların adına güvenilir.
+        # Program names are trusted only in folders that need administrator rights to write to.
         if self.exe in BROWSERS and self.logon_type == "2" and self.via.lower() == "advapi" \
                 and self.reason_code == "0xc000006a" \
                 and _in_dir(self.path, "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
@@ -651,7 +651,7 @@ class FailedLogon:
 
 
 def describe_fails(fails: list[FailedLogon]) -> tuple[list[str], str | None, str]:
-    """Başarısız girişlerin (teknik satırlar, ne yapmalı, yorum) özetini çıkarır."""
+    """Summarizes failed logins as (technical lines, what to do, comment)."""
     facts = []
     groups: dict[str, list[FailedLogon]] = {}
     for f in fails:
@@ -710,7 +710,7 @@ class SecurityRules:
     def __init__(self, app: "Watchdog"):
         self.app = app
         self.local_fails: deque[FailedLogon] = deque()
-        self.quiet_fails: deque[FailedLogon] = deque()  # tarayıcılar ve "tanıyorum" denenler, ayrı sayılır
+        self.quiet_fails: deque[FailedLogon] = deque()  # browsers and trusted programs, counted separately
 
     def handlers(self) -> dict:
         return {4625: self.failed_logon, 4624: self.logon, 4720: self.user_created,
@@ -726,8 +726,8 @@ class SecurityRules:
         ip, user, lt = d.get("IpAddress", "-"), d.get("TargetUserName", "?"), d.get("LogonType", "?")
         if lt in LOCAL_LOGON_TYPES or not self._remote_ip(ip):
             fail = FailedLogon.from_event(ev)
-            # Bu denemeler sadece günlüğe yazılır; ayrı sayaç ve ayrı anahtar sayesinde
-            # gerçek şifre denemelerinin uyarısını ne tetikler ne de geciktirir.
+            # These attempts are only logged; thanks to a separate counter and key, they
+            # neither trigger nor delay the alert for real password attempts.
             trust_key = None
             if fail.kind == "program":
                 ident = analysis.inspect(fail.path).identity
@@ -742,7 +742,7 @@ class SecurityRules:
                 facts, advice, comment = describe_fails(fails)
                 sources = ", ".join(dict.fromkeys(f.label for f in fails))
                 if len({f.path.lower() for f in fails}) > 1:
-                    trust_key = None  # birden çok kaynak tek düğmeyle güvenilir yapılamaz
+                    trust_key = None  # one button can't trust several sources
                 return Alert(LOW if quiet else HIGH, t("Art arda yanlış şifre girişi"),
                              t("Son 10 dakikada {0} başarısız giriş (kullanıcı: {1}). Kaynak: {2}.", len(fails), user, sources),
                              key="quiet-logon" if quiet else "local-bruteforce",
@@ -811,13 +811,13 @@ def system_handlers(state: "State") -> dict:
     def new_service(ev):
         d = ev["data"]
         name = d.get("ServiceName", "?")
-        key = re.sub(r"[\d.]+", "", name).strip().lower()  # sürüm numaralarını yok say
+        key = re.sub(r"[\d.]+", "", name).strip().lower()  # ignore version numbers
         detail = f"{name}: {d.get('ImagePath', '?')}"
         info = analysis.inspect(analysis.exe_from_command(d.get("ImagePath", "")))
         facts = analysis.file_facts(info) + [t("Çalıştığı hesap: {0}", d.get('AccountName', t("bildirilmedi"))),
                                              t("Başlama şekli: {0}", d.get('StartType', '?'))]
         comment = analysis.file_comment(info)
-        if key in known:  # daha önce görülmüş servisin güncellemesi
+        if key in known:  # update of a service seen before
             return Alert(LOW, t("Servis yeniden kuruldu (güncelleme)"), detail, facts=facts, comment=comment)
         known.append(key)
         state.save()
@@ -842,7 +842,7 @@ def defender_handlers() -> dict:
             facts = [t("Tehdit: {0}", name)] + [f"{v}: {d[k][:300]}" for k, v in labels.items() if d.get(k)]
             if not path.lower().startswith("cmdline:"):
                 return Alert(sev, t(title), f"{name} {path[:300]}".strip(), facts=facts)
-            # Komut satırı binlerce karakter olabilir ve özel bilgi içerebilir; başlıkta ve telefonda gösterme.
+            # A command line can be thousands of characters long and contain private data; keep it out of the title and the phone.
             comment = (t("Defender bir dosya değil, çalıştırılmak istenen bir komutu şüpheli buldu. Bunu tehdidin "
                          "adına değil, komutu neyin çalıştırdığına bakarak değerlendir."))
             if "__CLAUDE_CC_" in path or "\\.claude\\" in path or "/.claude/" in path:
@@ -869,7 +869,7 @@ def defender_handlers() -> dict:
 
 
 # --------------------------------------------------------------------------
-# Ağ izleyicisi
+# Network watcher
 # --------------------------------------------------------------------------
 
 def _private_ip(ip: str) -> bool:
@@ -949,7 +949,7 @@ class NetworkWatcher:
 
 
 # --------------------------------------------------------------------------
-# Kayıt defteri ve açılış programları izleyicisi
+# Registry and startup program watcher
 # --------------------------------------------------------------------------
 
 HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
@@ -1040,7 +1040,7 @@ class SystemConfigWatcher:
                                            t("Güvenlik duvarı bu ağ profili için devre dışı.")))
             self.fw[prof] = v
 
-        # Uzak masaüstü
+        # Remote Desktop
         deny = reg_dword(HKLM, r"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections")
         if deny == 0 and (self.rdp_deny == 1 or self.first):
             self.app.raise_alert(Alert(HIGH if not self.first else MEDIUM,
@@ -1048,7 +1048,7 @@ class SystemConfigWatcher:
                                        t("Bu bilgisayara uzaktan bağlanılabilir. Kullanmıyorsan kapatman önerilir.")))
         self.rdp_deny = deny
 
-        # Açılışta çalışan programlar
+        # Startup programs
         known: dict = self.app.state.data["known_autoruns"]
         cur = self.current_autoruns()
         learning = self.app.state.first_run and self.first
@@ -1065,14 +1065,14 @@ class SystemConfigWatcher:
 
 
 # --------------------------------------------------------------------------
-# Uygulama
+# Application
 # --------------------------------------------------------------------------
 
 SEV_COLOR = {HIGH: "#d93025", MEDIUM: "#e8a317", LOW: "#888888"}
 
 
 class AlertWindow:
-    """Köpeğe tıklayınca açılan uyarılar penceresi (kendi Tk iş parçacığında çalışır)."""
+    """The alert window that opens when you click the dog (runs on its own Tk thread)."""
 
     def __init__(self, app: "Watchdog"):
         self.app = app
@@ -1267,7 +1267,7 @@ class AlertWindow:
         return ImageTk.PhotoImage(art.small(art.head("#2F6FDE", breed=breed), size), master=master)
 
     def _welcome_window(self) -> None:
-        """İlk açılış: dil, hayvan, ırk ve isim seçilir."""
+        """First run: choose language, pet, breed and name."""
         tk, w = self.tk, self._dialog(t("Hoş geldin"))
         from tkinter import ttk
         w.resizable(False, False)
@@ -1336,11 +1336,11 @@ class AlertWindow:
             w.entry.focus_set()
         draw()
         self.welcome, w.change, w.finish = w, change, finish
-        w.protocol("WM_DELETE_WINDOW", lambda: finish(""))  # isim vermeden kapatırsa varsayılan ad kalır
+        w.protocol("WM_DELETE_WINDOW", lambda: finish(""))  # closing it without a name keeps the default
         w.after(500, w.focus_force)
 
     def _card_window(self) -> None:
-        """Güvenlik karnesi; bilgiler arka planda toplanır."""
+        """Security report card; the data is collected in the background."""
         tk, w = self.tk, self._dialog(t("Güvenlik karnesi"))
         w.resizable(False, False)
         body = tk.Frame(w, padx=20, pady=14)
@@ -1508,14 +1508,14 @@ class Watchdog:
         self.muted_until = 0.0
         self.last_bark = 0.0
         self.stop = threading.Event()
-        for key in ("night_mode", "force_sound"):  # 1.1.0 bu ikisini state.json'da tutuyordu
+        for key in ("night_mode", "force_sound"):  # 1.1.0 kept these two in state.json
             if key in self.state.data:
                 self.cfg[key] = bool(self.state.data.pop(key))
                 save_config(self.cfg)
                 self.state.save()
         self.log_error = log_error
         self.trap_alarm = False
-        self.problems: dict[str, str] = {}  # çalışmayan nöbetçiler
+        self.problems: dict[str, str] = {}  # watchers that aren't working
         self.load_pet()
         self.admin = is_admin()
 
@@ -1540,12 +1540,12 @@ class Watchdog:
 
         self.icon = DogIcon("Watchdog", self.img_sleep, t("{0} — her şey sakin", self.dog), self.build_menu())
 
-    # --- ayarlar ---
+    # --- settings ---
     @property
     def dog(self) -> str:
         return self.cfg["dog_name"]
 
-    _pets: dict[str, dict] = {}  # simgeler saklanır: DogIcon tutamaçları görüntünün kimliğiyle eşleşir
+    _pets: dict[str, dict] = {}  # icons are kept: DogIcon matches handles by image identity
 
     def load_pet(self) -> None:
         breed = self.cfg["breed"]
@@ -1557,11 +1557,11 @@ class Watchdog:
         self.img_sleep = self.img_frames[-1]
 
     def apply_settings(self, new: dict) -> None:
-        """Ayarları kaydeder ve hemen uygular; değişenleri günlüğe yazar."""
+        """Saves the settings, applies them right away and logs what changed."""
         changed = {k: v for k, v in new.items() if self.cfg.get(k) != v}
         if not changed:
             return
-        save_config({**self.cfg, **changed})  # yazılamazsa çalışan ayarlar da değişmesin
+        save_config({**self.cfg, **changed})  # if saving fails, the running settings stay unchanged too
         self.cfg.update(changed)
         if "language" in changed:
             i18n.set_language(changed["language"])
@@ -1576,7 +1576,7 @@ class Watchdog:
             self.window.cmds.put("renamed")
 
     def adopt(self, name: str, breed: str, language: str) -> None:
-        """İlk açılıştaki seçimleri kaydeder."""
+        """Saves the first-run choices."""
         new = {"dog_name": name, "breed": breed, "language": language}
         save_config({**self.cfg, **new})
         self.cfg.update(new)
@@ -1587,9 +1587,9 @@ class Watchdog:
         self.window.cmds.put("renamed")
         self.notify(t("Merhaba, ben {0}!", name), t("Nöbetteyim. Şüpheli bir şey olursa havlarım."))
 
-    # --- duraklatma (yalnızca kullanıcı düğmeye basınca) ---
+    # --- pausing (only when the user presses the button) ---
     def paused_groups(self) -> list[list]:
-        """Duraklatılmış ve hâlâ duran programlar; Köpük yeniden başlasa da unutulmaz."""
+        """Paused programs that are still frozen; remembered even if the dog restarts."""
         def alive(x):
             try:
                 return abs(psutil.Process(x[0]).create_time() - x[1]) < 1
@@ -1614,7 +1614,7 @@ class Watchdog:
         if left:
             raise pause.PauseError(t("Bazı parçaları devam ettiremedim: ") + ", ".join(x[2] for x in left))
 
-    # --- tanıdıklar ---
+    # --- known things ---
     def is_trusted(self, key: str | None) -> bool:
         return key is not None and key in self.state.data.get("trusted", {})
 
@@ -1627,7 +1627,7 @@ class Watchdog:
     def untrust(self, key: str) -> None:
         self.state.set("trusted", {k: v for k, v in self.state.data.get("trusted", {}).items() if k != key})
 
-    # --- görünüm ---
+    # --- appearance ---
     def refresh_icon(self) -> None:
         if self.unseen:
             img, title = self.img_alert, t("{0} — {1} uyarı! Görmek için tıkla", self.dog, self.unseen)
@@ -1646,7 +1646,7 @@ class Watchdog:
                 try:
                     self.icon.icon = self.img_frames[i]
                 except Exception:
-                    pass  # Explorer yeniden başlıyor olabilir
+                    pass  # Explorer may be restarting
 
     def force_sound(self) -> bool:
         return self.cfg["force_sound"]
@@ -1657,7 +1657,7 @@ class Watchdog:
         h, a, b = datetime.now().hour, self.cfg["night_start"], self.cfg["night_end"]
         return a <= h < b if a <= b else h >= a or h < b
 
-    # --- uyarı akışı ---
+    # --- alert flow ---
     def cooling(self, key: str) -> bool:
         return time.time() - self.cooldowns.get(key, 0) < self.cfg["alert_cooldown_minutes"] * 60
 
@@ -1678,7 +1678,7 @@ class Watchdog:
                 first = self.alerts.get(timeout=1)
             except queue.Empty:
                 continue
-            time.sleep(0.5)  # aynı anda gelenleri topla
+            time.sleep(0.5)  # collect alerts that arrive together
             batch = [first]
             while not self.alerts.empty():
                 batch.append(self.alerts.get_nowait())
@@ -1750,7 +1750,7 @@ class Watchdog:
         except Exception:
             log_error("bark")
 
-    # --- izleme döngüsü ---
+    # --- watch loop ---
     def monitor(self) -> None:
         if not self.admin:
             self.notify(t("Yönetici yetkisi yok"),
@@ -1767,13 +1767,13 @@ class Watchdog:
         while not self.stop.is_set():
             if tick % 12 == 0:
                 self.own_ips = own_ips()
-            if tick < 60 and tick % 3 == 1:  # Explorer kaydı oluşturana kadar birkaç kez dene
+            if tick < 60 and tick % 3 == 1:  # try a few times until Explorer creates the entry
                 try:
                     promote_tray_icon(self.state)
                 except Exception:
                     log_error("promote")
             for w in self.watchers:
-                if not self.cfg.get(getattr(w, "setting", None), True):  # ayarlardan kapatılmış
+                if not self.cfg.get(getattr(w, "setting", None), True):  # turned off in settings
                     if self.problems.pop(w.name, None) is not None:
                         self.refresh_icon()
                     continue
@@ -1785,7 +1785,7 @@ class Watchdog:
                         self.refresh_icon()
                 except Exception as e:
                     n = fails[w.name] = fails.get(w.name, 0) + 1
-                    if n % 500 == 1:  # aynı hata günlüğü doldurmasın
+                    if n % 500 == 1:  # don't let the same error fill the log
                         log_error(w.name)
                     if n == 3:
                         self.problems[w.name] = str(e)
@@ -1800,7 +1800,7 @@ class Watchdog:
             tick += 1
             self.stop.wait(self.cfg["poll_seconds"])
 
-    # --- haftalık özet ---
+    # --- weekly report ---
     def weekly_report(self, *_) -> None:
         self.state.set("last_report", time.time())
         threading.Thread(target=self._weekly_report, daemon=True).start()
@@ -1883,7 +1883,7 @@ class Watchdog:
             self.icon.update_menu()
         threading.Thread(target=work, daemon=True).start()
 
-    # --- menü ---
+    # --- menu ---
     def build_menu(self) -> pystray.Menu:
         M = pystray.MenuItem
         return pystray.Menu(
@@ -1918,7 +1918,7 @@ class Watchdog:
             a.seen = True
         self.window.refresh()
         self.unseen = 0
-        self.trap_alarm = False  # tuzak bir sonraki turda yeniden kurulur
+        self.trap_alarm = False  # the trap is set again in the next round
         self.refresh_icon()
 
     def open_log(self, *_):
@@ -1951,7 +1951,7 @@ class Watchdog:
 
 
 def selftest() -> None:
-    """Paketlenmiş exe'nin bütün parçalarının yerinde olduğunu kontrol eder (Watchdog.exe --selftest)."""
+    """Checks that the packaged exe has all its parts (Watchdog.exe --selftest)."""
     out = []
     try:
         import tkinter
@@ -2005,7 +2005,7 @@ def kill_tree(pid: int) -> None:
 
 
 def supervise(command=None, pause: float = 5, hang_ticks: int = 60) -> None:
-    """Köpeği alt süreç olarak çalıştırır; çökerse veya donarsa yeniden başlatır. 'Çıkış' (kod 0) gerçekten çıkar."""
+    """Runs the dog as a child process and restarts it if it crashes or hangs. "Exit" (code 0) really exits."""
     command = command or worker_command()
     crashes: deque[float] = deque(maxlen=5)
     extra: list[str] = []
@@ -2017,7 +2017,7 @@ def supervise(command=None, pause: float = 5, hang_ticks: int = 60) -> None:
                 code = proc.wait(timeout=pause)
                 break
             except subprocess.TimeoutExpired:
-                # Saat yerine tur sayılır: bilgisayar uyurken geçen süre donma sayılmaz.
+                # Counts rounds instead of time, so hours spent asleep don't look like a hang.
                 beat = HEARTBEAT.stat().st_mtime_ns if HEARTBEAT.exists() else None
                 stale = stale + 1 if beat == last else 0
                 last = beat

@@ -40,7 +40,7 @@ Source: "..\build\pyi\dist\Watchdog\*"; DestDir: "{app}"; Flags: recursesubdirs 
 Source: "setup-task.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [INI]
-; İlk açılışta kurulumda seçilen dil kullanılır
+; The first run uses the language chosen in the installer
 Filename: "{app}\install.ini"; Section: "setup"; Key: "language"; String: "{language}"
 
 [UninstallDelete]
@@ -57,7 +57,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   rc: Integer;
 begin
-  { Güncelleme sırasında çalışan köpeği durdur ki dosyalar değiştirilebilsin }
+  { Stop the running dog during an update so its files can be replaced }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im Watchdog.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
   Result := '';
 end;

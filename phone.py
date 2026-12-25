@@ -1,4 +1,4 @@
-"""Telefona bildirim: YÜKSEK uyarıları kullanıcının kendi Telegram botuyla gönderir. Kurulmadıkça kapalıdır."""
+"""Phone notifications: sends HIGH alerts through the user's own Telegram bot. Off until set up."""
 from __future__ import annotations
 
 import base64
@@ -20,7 +20,7 @@ TOKEN_RE = re.compile(r"\d{5,20}:[A-Za-z0-9_-]{30,60}")
 
 
 class PhoneError(Exception):
-    """Kullanıcıya gösterilebilir hata (bot anahtarını asla içermez)."""
+    """An error that can be shown to the user (never contains the bot token)."""
 
 
 def call(token: str, method: str, params: dict | None = None, timeout: int = 15) -> dict:
@@ -56,7 +56,7 @@ class Phone:
         return self.cfg is not None
 
     def pair(self, token: str, show_code, cancelled, wait: int = 300) -> str:
-        """Botu doğrular ve kodu gönderen sohbete bağlanır; bağlanan kişinin adını döndürür."""
+        """Verifies the bot and links to the chat that sends the code; returns that person's name."""
         token = token.strip()
         if not TOKEN_RE.fullmatch(token):
             raise PhoneError(t("Bu bir bot anahtarına benzemiyor. BotFather'ın verdiği satırın tamamını yapıştır."))
@@ -101,7 +101,7 @@ class Phone:
     def _sender(self) -> None:
         while True:
             text = self.q.get()
-            for delay in (5, 30, 120, 600, 0):  # internet yoksa yaklaşık 12 dakika dener
+            for delay in (5, 30, 120, 600, 0):  # without internet, keeps trying for about 12 minutes
                 cfg = self.cfg
                 if not cfg:
                     break

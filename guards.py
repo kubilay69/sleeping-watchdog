@@ -1,4 +1,4 @@
-"""Köpüğün ek nöbetçileri: zamanlanmış görevler, fidye yazılımı tuzağı, USB ve ev ağı."""
+"""More watchers: scheduled tasks, ransomware trap, USB and home network."""
 from __future__ import annotations
 
 import ctypes
@@ -28,11 +28,11 @@ HKCU, HKLM = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
 
 
 # --------------------------------------------------------------------------
-# Zamanlanmış görevler
+# Scheduled tasks
 # --------------------------------------------------------------------------
 
 def normalize(text: str) -> str:
-    """Sürüm numarası, GUID ve SID gibi her güncellemede değişen parçaları siler."""
+    """Removes parts that change with every update, such as version numbers, GUIDs and SIDs."""
     text = re.sub(r"\{?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}?", "#", text)
     text = re.sub(r"S-1-[\d-]+", "#", text)
     return re.sub(r"\d+(\.\d+)*", "#", text).lower()
@@ -73,7 +73,7 @@ def task_meta(xml: str) -> dict[str, str]:
 
 
 class TaskWatcher:
-    """Yeni eklenen veya komutu değişen zamanlanmış görevleri bildirir."""
+    """Reports scheduled tasks that are new or whose command changed."""
     name = "Zamanlanmış görevler"
     setting = "watch_scheduled_tasks"
     every = 60
@@ -86,7 +86,7 @@ class TaskWatcher:
     def read(self) -> dict[str, str]:
         import pythoncom
         import win32com.client
-        # COM bu iş parçacığında açık kalır: nesneler bırakılmadan kapatmak çökmeye yol açabilir.
+        # COM stays open on this thread: closing it before the objects are released can crash.
         pythoncom.CoInitializeEx(pythoncom.COINIT_MULTITHREADED)
         svc = win32com.client.Dispatch("Schedule.Service")
         svc.Connect()
@@ -96,13 +96,13 @@ class TaskWatcher:
             folder = folders.pop()
             try:
                 folders += list(folder.GetFolders(0))
-                for task in folder.GetTasks(1):  # 1 = gizli görevler de
+                for task in folder.GetTasks(1):  # 1 = include hidden tasks
                     try:
                         tasks[task.Path] = task.Xml
                     except Exception:
-                        continue  # bu görevi okuma iznimiz yok
+                        continue  # no permission to read this task
             except Exception:
-                continue  # bu klasörü okuma iznimiz yok
+                continue  # no permission to read this folder
         return tasks
 
     def poll(self) -> None:
@@ -144,7 +144,7 @@ class TaskWatcher:
             facts.append(t("Yetki: yönetici"))
         if meta.get("Author"):
             facts.append(t("Yazar (görevin kendi beyanı): {0}", meta['Author'][:120]))
-        # Windows'un kendi güncellemeleri çok görev ekler; sadece günlüğe yaz.
+        # Windows' own updates add many tasks; only log them.
         sysroot = os.environ.get("SystemRoot", r"C:\Windows").lower() + "\\system32\\"
         windows_own = path.lower().startswith("\\microsoft\\windows\\") and bool(cmds) and all(
             i.signed and i.signer.startswith("Microsoft") and i.path.lower().startswith(sysroot)
@@ -165,10 +165,10 @@ class TaskWatcher:
 
 
 # --------------------------------------------------------------------------
-# Fidye yazılımı tuzağı
+# Ransomware trap
 # --------------------------------------------------------------------------
 
-# Dile göre (klasör adı, dosyalar)
+# By language: (folder name, files)
 TRAPS = {
     "tr": ("_Bekçi köpeği tuzağı - SİLMEYİN", {
         "OKU BENİ.txt": "Bu klasördeki dosyalar bekçi köpeğinin (Sleeping Watchdog) tuzağıdır.\r\n\r\n"
@@ -199,7 +199,7 @@ def documents_dir() -> Path | None:
 
 
 def top_writers(seconds: float = 1.0) -> tuple[str, list[tuple]]:
-    """Şu an en çok yazan üç program: (gösterilecek metin, duraklatılabilecek adaylar)"""
+    """The three programs writing most right now: (text to show, candidates that can be paused)"""
     def snap():
         out = {}
         for p in psutil.process_iter(["name", "create_time"]):
@@ -218,7 +218,7 @@ def top_writers(seconds: float = 1.0) -> tuple[str, list[tuple]]:
 
 
 class RansomTrap:
-    """Belgeler klasörüne tuzak dosyaları koyar; içerikleri değişirse alarm verir."""
+    """Puts decoy files in Documents and raises the alarm if their content changes."""
     name = "Fidye yazılımı tuzağı"
 
     def __init__(self, app, parent: Path | None = None):
@@ -241,7 +241,7 @@ class RansomTrap:
         for name, text in contents.items():
             p = d / name
             try:
-                with p.open("xb") as f:  # var olan dosyanın üstüne asla yazma
+                with p.open("xb") as f:  # never overwrite an existing file
                     f.write(text.encode("utf-8-sig"))
             except FileExistsError:
                 pass
@@ -250,7 +250,7 @@ class RansomTrap:
         self.app.state.set("trap", {"dir": str(d), "files": files})
 
     def disarm(self, trap: dict) -> None:
-        """Tuzağı kaldırır; yalnızca içeriği hâlâ bizim yazdığımız gibi olan dosyaları siler."""
+        """Removes the trap; deletes only files that still have exactly the content we wrote."""
         self.app.state.set("trap", None)
         d = Path(trap["dir"])
         for name, digest in trap["files"].items():
@@ -261,7 +261,7 @@ class RansomTrap:
             except OSError:
                 pass
         try:
-            d.rmdir()  # içinde başka dosya varsa silinmez
+            d.rmdir()  # not deleted if it contains other files
         except OSError:
             pass
 
@@ -272,11 +272,11 @@ class RansomTrap:
                 self.disarm(trap)
             return
         if trap is None:
-            if not self.app.trap_alarm:  # alarmdan sonra uyarı görülene kadar yeniden kurma
+            if not self.app.trap_alarm:  # after an alarm, don't set it again until the alert has been seen
                 self.arm()
             return
         d = Path(trap["dir"])
-        if not d.parent.is_dir():  # Belgeler klasörü taşınmış veya bağlı değil
+        if not d.parent.is_dir():  # the Documents folder was moved or isn't connected
             return
         bad = []
         for name, digest in trap["files"].items():
@@ -293,7 +293,7 @@ class RansomTrap:
             except FileNotFoundError:
                 bad.append(t("{0}: silindi veya adı değişti", name))
             except OSError:
-                continue  # başka bir program o an okuyor olabilir (yedekleme, antivirüs)
+                continue  # another program may be reading it right now (backup, antivirus)
         if not bad:
             return
         writers, suspects = top_writers()
@@ -325,11 +325,11 @@ CLASS_WPD = "{eec5ad98-8080-425f-922a-dabf3de3f69a}"
 
 
 def present_devices() -> list[str]:
-    """Şu an takılı aygıtların kimlikleri (cfgmgr32; hızlıdır)."""
+    """IDs of the devices plugged in right now (cfgmgr32; fast)."""
     cm = ctypes.windll.cfgmgr32
     out: list[str] = []
     for enum in ("USB", "USBSTOR", "HID", "SCSI"):
-        for _ in range(3):  # liste iki çağrı arasında büyürse yeniden dene
+        for _ in range(3):  # retry if the list grows between the two calls
             n = wintypes.ULONG()
             flags = 0x1 | 0x100  # ENUMERATOR | PRESENT
             if cm.CM_Get_Device_ID_List_SizeW(ctypes.byref(n), enum, flags):
@@ -343,7 +343,7 @@ def present_devices() -> list[str]:
 
 
 def usb_device(dev_id: str) -> tuple[str, str, str] | None:
-    """(tanıma anahtarı, tür, ad) — ilgilenmediğimiz aygıtlar için None."""
+    """(trust key, type, name), or None for devices we don't care about."""
     up = dev_id.upper()
     root = "SYSTEM\\CurrentControlSet\\Enum\\" + dev_id
     cls = str(reg_get(HKLM, root, "ClassGUID") or "").lower()
@@ -373,7 +373,7 @@ USB_COMMENTS = {
 class UsbWatcher:
     name = "USB aygıtları"
     setting = "watch_usb"
-    GONE_AFTER = 3  # uykudan dönüşte bir an kaybolan aygıtlar yeniden uyarmasın
+    GONE_AFTER = 3  # devices that vanish briefly on wake-up shouldn't alert again
 
     def __init__(self, app, reader=None):
         self.app = app
@@ -417,7 +417,7 @@ class UsbWatcher:
 
 
 # --------------------------------------------------------------------------
-# Ev ağı
+# Home network
 # --------------------------------------------------------------------------
 
 def _ip_dword(ip: str) -> int:
@@ -425,7 +425,7 @@ def _ip_dword(ip: str) -> int:
 
 
 def send_arp(ip: str) -> str | None:
-    """Yerel ağdaki bir adresin MAC adresini sorar (yalnızca kendi ağında çalışır)."""
+    """Asks for the MAC address of a local address (works only on your own network)."""
     mac = (ctypes.c_ubyte * 8)()
     n = wintypes.ULONG(8)
     if ctypes.windll.iphlpapi.SendARP(wintypes.DWORD(_ip_dword(ip)), wintypes.DWORD(0), mac, ctypes.byref(n)) or n.value != 6:
@@ -435,7 +435,7 @@ def send_arp(ip: str) -> str | None:
 
 
 def current_network() -> tuple[str, ipaddress.IPv4Network, str] | None:
-    """(ağ geçidi adresi, ağ, kendi adresimiz)"""
+    """(gateway address, network, our own address)"""
     row = (wintypes.DWORD * 14)()
     if ctypes.windll.iphlpapi.GetBestRoute(wintypes.DWORD(_ip_dword("1.1.1.1")), wintypes.DWORD(0), row):
         return None
@@ -450,7 +450,7 @@ def current_network() -> tuple[str, ipaddress.IPv4Network, str] | None:
 
 
 class LanWatcher:
-    """Kullanıcının 'evim' dediği ağa yeni katılan cihazları bildirir. Diğer ağlarda hiçbir şey sormaz."""
+    """Reports new devices on the network the user marked as home. Sends nothing on other networks."""
     name = "Ev ağı"
     every = 300
     LEARN_SECONDS = 86400
@@ -492,7 +492,7 @@ class LanWatcher:
                 if not net or not home or send_arp(net[0]) != home["gateway"]:
                     return
                 gw, network, me = net
-                if network.prefixlen < 24:  # büyük ağlarda sadece kendi mahallemiz
+                if network.prefixlen < 24:  # on large networks, only our own neighbourhood
                     network = ipaddress.ip_network(f"{me}/24", strict=False)
                 hosts = [str(h) for h in network.hosts() if str(h) != me]
                 with ThreadPoolExecutor(32) as ex:

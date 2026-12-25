@@ -1,4 +1,4 @@
-"""Kedi seçilince değişen metinler / Texts that change when the pet is a cat. Anahtar: Türkçe kaynak metin."""
+"""Texts that change when the pet is a cat, keyed by the Turkish source string."""
 
 CAT = {
     "tr": {

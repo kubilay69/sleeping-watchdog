@@ -1,4 +1,4 @@
-"""Bilgisayarın sesi kapalı veya çok kısıkken bile havlamayı duyurur, sonra sesi eski hâline getirir."""
+"""Makes the bark heard even when the PC is muted or very quiet, then restores the volume."""
 from __future__ import annotations
 
 import ctypes
@@ -29,7 +29,7 @@ def _release(obj) -> None:
 
 
 class Volume:
-    """Varsayılan hoparlörün ana sesi (Windows Core Audio)."""
+    """Master volume of the default speaker (Windows Core Audio)."""
 
     def __enter__(self) -> "Volume":
         self.v = ctypes.c_void_p()
@@ -67,7 +67,7 @@ class Volume:
 
 
 def play_loud(path: str, minimum: float, on_error, volume=Volume, play=winsound.PlaySound) -> None:
-    """Sesi en az `minimum` düzeyine çıkarıp çalar; çalma bitince eski düzeye döner."""
+    """Raises the volume to at least `minimum`, plays the sound, then restores the old level."""
     def work():
         with _lock:
             try:
@@ -82,7 +82,7 @@ def play_loud(path: str, minimum: float, on_error, volume=Volume, play=winsound.
                         play(path, winsound.SND_FILENAME)
                     finally:
                         now, now_mute = v.get()
-                        # Havlarken kullanıcı sesi kendisi değiştirdiyse onun ayarına dokunma
+                        # If the user changed the volume during the bark, leave their setting alone
                         if raised and abs(now - minimum) < 0.02:
                             v.set_level(level)
                         if mute and not now_mute:

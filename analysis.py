@@ -1,4 +1,4 @@
-"""Bir uyarıya sebep olan programı inceler: nerede, kim imzalamış, ne anlama geliyor."""
+"""Inspects the program behind an alert: where it is, who signed it, and what that means."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,7 @@ from i18n import t
 
 POWERSHELL = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                           r"System32\WindowsPowerShell\v1.0\powershell.exe")
-# İmzalı olsalar da asıl işi verilen betik yapar; imzaları tek başına güven vermez.
+# These are signed, but the script they are given does the real work, so a signature alone earns no trust.
 SCRIPT_HOSTS = {"powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe",
                 "rundll32.exe", "regsvr32.exe", "python.exe", "pythonw.exe", "node.exe", "java.exe",
                 "javaw.exe", "msbuild.exe", "bash.exe", "conhost.exe", "forfiles.exe", "installutil.exe",
@@ -31,7 +31,7 @@ def run_powershell(script: str, env: dict[str, str] | None = None, timeout: int 
 
 
 def exe_from_command(cmd: str) -> str:
-    """Komut satırından programın tam yolunu çıkarır; bulunamazsa ilk parçayı döndürür."""
+    """Extracts the program's full path from a command line; returns the first part if it can't be found."""
     cmd = os.path.expandvars(cmd.strip())
     if cmd.startswith("\\??\\"):
         cmd = cmd[4:]
@@ -44,7 +44,7 @@ def exe_from_command(cmd: str) -> str:
     if cmd.startswith('"'):
         return _resolve(cmd[1:].split('"', 1)[0])
     parts = cmd.split(" ")
-    for i in range(1, len(parts) + 1):  # tırnaksız ve boşluklu yollar
+    for i in range(1, len(parts) + 1):  # unquoted paths with spaces
         cand = " ".join(parts[:i])
         for c in (cand, cand + ".exe"):
             if os.path.isabs(c) and os.path.isfile(c):
@@ -82,7 +82,7 @@ class FileInfo:
 
     @property
     def identity(self) -> str | None:
-        """'Bunu tanıyorum' için kimlik: imzalıysa imza sahibi, değilse dosyanın kendisi."""
+        """Identity for "I know this one": the signer if signed, otherwise the file itself."""
         if self.signed:
             return f"{self.path.lower()}|{self.signer}"
         return f"{self.path.lower()}|{self.digest}" if self.digest else None
@@ -124,7 +124,7 @@ def inspect(path: str) -> FileInfo:
                 info.digest = hashlib.file_digest(f, "sha256").hexdigest()
         except OSError:
             pass
-    if info.status != "?":  # geçici bir hatayı kalıcı hâle getirme
+    if info.status != "?":  # don't make a temporary error permanent
         if len(_cache) > 500:
             _cache.clear()
         _cache[key] = info
